@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { parse, stringify } from "yaml";
 
@@ -11,7 +12,11 @@ const headers = token ? { Authorization: `Bearer ${token}` } : {};
 const files = ["frosty.agent.yaml", "findings.json"];
 
 function frosty({ name, instructions }) {
-  return { id: "frosty", name, instructions, tools: { stageflow: { groups: ["tables", "artifacts.write"] } } };
+  return {
+    id: "frosty", name, instructions,
+    web_chat: { enabled: false },
+    tools: { stageflow: { groups: ["tables", "artifacts.write"] } },
+  };
 }
 
 function inventory(contents) {
@@ -30,7 +35,13 @@ async function unpack() {
   if (inventory(contents) !== await readFile(path.join(folder, "SHA256SUMS"), "utf8")) {
     throw new Error("Package contents differ from SHA256SUMS.");
   }
-  return { definition: frosty(parse(contents[0])), columns: JSON.parse(contents[1]) };
+  const supplied = parse(contents[0]);
+  const definition = frosty(supplied);
+  const ignored = Object.keys(supplied).filter((field) => !isDeepStrictEqual(supplied[field], definition[field]));
+  return {
+    definition, columns: JSON.parse(contents[1]),
+    ...(ignored.length ? { ignoredAgentFields: ignored } : {}),
+  };
 }
 
 async function agentRequest(suffix, definition) {
@@ -71,11 +82,12 @@ async function main() {
     }));
     if (action === "export") {
       const { definition } = await agentRequest("/frosty");
-      const { columns } = await table("read_table", { table: "findings", limit: 1 });
+      const { columns } = await table("read_table", { table: "findings", limit: 0 });
       return await pack(definition, columns);
     }
 
-    const { definition, columns } = await unpack();
+    const { definition, columns, ignoredAgentFields } = await unpack();
+    if (ignoredAgentFields) console.warn("Ignoring agent fields:", JSON.stringify(ignoredAgentFields));
     let after;
     do {
       const page = await table("read_table", { after });
@@ -85,7 +97,7 @@ async function main() {
     if (model) definition.model = { id: model };
     await agentRequest("", definition);
     await table("write_table", { table: "findings", columns });
-    console.log("Created an empty findings table. Frosty is disabled. Review the agent before enabling it.");
+    console.log("Created an empty findings table. Frosty and public web chat are disabled. Review the agent before enabling it.");
   } finally {
     await client.close();
   }

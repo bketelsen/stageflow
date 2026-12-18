@@ -2,6 +2,7 @@ import type { OwnerScope } from "../owner/ownerScope.js";
 
 export type TableFields = Record<string, string | number | boolean>;
 export type TableColumns = Record<string, "string" | "number" | "boolean">;
+/** On a named table, limit 0 returns the columns with empty rows and no cursor. */
 export type TableRead = { table?: string; where?: TableFields; after?: string; limit?: number };
 export type TableWrite = {
   table: string;

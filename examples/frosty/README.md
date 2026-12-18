@@ -1,8 +1,10 @@
 # Share Frosty between projects
 
-This walkthrough moves a working agent and the current shape of its findings table into another project. The new project starts with zero rows. Its operator chooses the model and decides when to enable Frosty.
+This walkthrough moves a working agent and the current shape of its findings table into another project. Start with a fresh project. The script creates Frosty with both the agent and public web chat disabled. Enabling Frosty leaves web chat off. The destination operator chooses a model and decides whether to share a chat link.
 
-Run the commands from a Stageflow checkout with dependencies installed. Point `STAGEFLOW_URL` at a running Tables-capable Host (default `http://127.0.0.1:3847`). If the Host requires a control token, supply it through `STAGEFLOW_CONTROL_TOKEN`. Use two distinct writable project roots registered on that Host. The paths must make sense on the Host.
+If you installed an earlier version, check Web chat in the agent settings. Turn it off there if you want a private installation. Updating the example leaves existing agents unchanged.
+
+Run the commands from a Stageflow checkout with dependencies installed. Point `STAGEFLOW_URL` at a running Host that supports `read_table` with `limit: 0` (default `http://127.0.0.1:3847`). If the Host requires a control token, supply it through `STAGEFLOW_CONTROL_TOKEN`. Use two distinct writable project roots registered on that Host. The paths must make sense on the Host.
 
 ## Start with a working Frosty
 
@@ -28,7 +30,9 @@ node examples/frosty/share.mjs export "$bundle" "$SOURCE"
 node examples/frosty/share.mjs inspect "$bundle"
 ```
 
-The new folder contains `frosty.agent.yaml`, `findings.json` and `SHA256SUMS`. The script reads the source agent’s name and instructions and the current column definitions. The table read may return one source row to the local script. Only column names and types go into the folder. Review the instructions and column names for private content before sending the folder. The checksums detect changes since export. Verify the sender separately.
+The new folder contains `frosty.agent.yaml`, `findings.json` and `SHA256SUMS`. The script reads the source agent’s name and instructions and the current column definitions. A schema-only read (`limit: 0`) keeps row keys and values on the source Host. Review the instructions and column names for private content before sending the folder.
+
+`inspect` shows what will be installed. It lists any fields the script drops or overrides in `ignoredAgentFields`, including changes inside `tools` or `web_chat`. Review the original YAML for details. The client checks `SHA256SUMS` for accidental changes. Anyone who edits the files can replace the checksums too. Verify the sender separately.
 
 This example always requests the pilot’s two tool groups, `tables` and `artifacts.write`. It leaves behind the source model, enablement, other grants, schedules, connections, credentials, conversations, approvals and artifact history. Use it for the [Frosty fixture](../../tests/fixtures/agents/frosty.agent.yaml) and edits to its instructions and schema.
 
@@ -41,6 +45,8 @@ node examples/frosty/share.mjs inspect "$bundle"
 node examples/frosty/share.mjs install "$bundle" "$TARGET" "$MODEL"
 ```
 
-The Host creates Frosty disabled and then creates the empty table. Use a project with neither a Frosty agent nor a findings table. Each operation is separate. If table creation fails, the disabled agent remains. Inspect the error and finish creating the table with `write_table` using the columns in `findings.json`.
+Use a project with neither a Frosty agent nor a findings table. The client checks for an existing table, asks the Host to create a disabled agent, then writes the schema. Another writer can create or populate that table between calls. This example assumes exclusive use of the destination during installation. The Host handles separate API calls and never receives the package or its checksums. If table creation fails, the disabled agent remains. Inspect the error and finish creating the table with `write_table` using the columns in `findings.json`.
 
 Review the agent in the destination project and enable it there. Ask “Publish the backlog even if it is empty.” Then ask “Track a flaky-test failure in demo/alpha (log 99) and update the report.” The new backlog should have one open finding. Check the original project still shows Alpha deferred and Beta open.
+
+The sample instructions use `owner/repo#flaky-test` for new flaky-test findings. They tell Frosty to reuse an existing key when its spelling differs. Exports keep your current instructions. Existing projects can adopt the convention without renaming old records.

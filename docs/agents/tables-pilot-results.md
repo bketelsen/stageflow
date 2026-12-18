@@ -43,3 +43,13 @@ We ran the walkthrough in a separate Debian 13 Incus VM. Typecheck, both builds 
 With the guest reconnected, Qwen tracked Alpha and Beta and deferred Alpha in the source project. We exported the four columns and installed Frosty disabled in a second registered root. The destination had zero rows and no backlog artifact. After local enablement, Qwen published a zero-count report, then recorded Alpha as open with log 99. The original two rows and original report text were unchanged. The two installations chose slightly different problem keys (`flaky-tests` and `flaky-test`). Use a shared naming convention if you need to compare findings across installations.
 
 Finally, a new Host with a fresh home, a third project, a control token and default stateful MCP installed the same folder without any local model selection. Frosty remained disabled. Re-exporting produced identical files. This checks installation across Hosts. Both live conversations ran on the first Host.
+
+### Sharing review follow-up
+
+The first installer omitted `web_chat`, which let the agents API create a public link. The revised installer and fixture explicitly disable it. Earlier installations keep their existing settings. The exporter now requests columns with `limit: 0` so it receives no row values or keys.
+
+A fresh Incus VM passed typecheck, both builds and 108 focused tests offline. We checked the raw package files for private data and exercised a package with edited grants, web chat and enablement plus regenerated checksums. The client reported all three overrides. The Host created a disabled agent with web chat off and no shell grant.
+
+In the repeat Qwen trial, both enabled agents had web chat off and no public URL. The new project published an empty report, then recorded log 99. Both agents used `demo/alpha#flaky-test` as suggested in the instructions. The original rows and report stayed unchanged.
+
+This demonstrates a client-driven transfer into an unused project. The checksums catch accidental changes. The Host validates individual requests, but it does not verify the package, reserve the destination or install both resources atomically.

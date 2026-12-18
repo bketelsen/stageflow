@@ -15,7 +15,7 @@ const readSchema = z.object({
   table: z.string().optional(),
   where: fields.optional(),
   after: z.string().optional(),
-  limit: z.number().int().min(1).max(TABLE_PAGE_SIZE).optional(),
+  limit: z.number().int().min(0).max(TABLE_PAGE_SIZE).optional(),
 });
 const writeSchema = z.object({
   project_root: z.string().optional(),
@@ -42,7 +42,7 @@ export function registerTableTools(server: McpServer, deps: McpToolDeps): void {
   }
 
   server.registerTool("read_table", {
-    description: "Omit table to list names. Read a table for columns, keyed rows and UTC read_at. Match all where fields exactly. Pass next_key as after even on an empty filtered page.",
+    description: "Omit table to list names. Read a table for columns, keyed rows and UTC read_at. Set limit to 0 on a named table for columns only. Match all where fields exactly. Pass next_key as after even on an empty filtered page.",
     inputSchema: readSchema,
   }, ({ project_root, table, ...input }) => call(project_root, false, async (store, root) => ({
     ...await store.read(getRequestOwner(), root, { ...input, table: table || undefined }),

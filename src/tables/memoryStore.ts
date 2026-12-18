@@ -46,6 +46,7 @@ export class MemoryTableStore implements TableStore {
     if (table === undefined) return tableNames(tables?.page(after, limit) ?? [], limit);
     const saved = tables?.get(table);
     const columns = readColumns(table, saved?.columns, where);
+    if (limit === 0) return { table, columns: { ...columns }, rows: [] };
     const filters = Object.entries(where ?? {});
     const candidates = saved!.rows.page(after, TABLE_PAGE_SIZE).map((key) => {
       const values = saved!.rows.get(key)!;
