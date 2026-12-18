@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { LIVE_LIBRARY_NAME, LIVE_LIBRARY_VERSION, LIVE_OPENUI_FORMAT } from "../../../api/artifacts";
 import { resetLiveActionWarningForTests, ignoreLiveArtifactAction } from "./actions";
 import { assessLiveProgramData, liveDefaultSnapshotKey, liveDefaultValueCanon, sanitizeLiveViewerState } from "./dataState";
-import { LiveArtifactRenderer } from "./LiveArtifactRenderer";
+import { liveCacheScope, LiveArtifactRenderer } from "./LiveArtifactRenderer";
 import { ProgramSource } from "./states";
 import { liveVocabularyPropOrder, stageflowRenderLibrary } from "./library";
 import { libraryPreviewMessage, liveLibraryVersionStatus } from "./libraryVersion";
@@ -112,6 +112,15 @@ describe("live renderer", () => {
         expect(html.toLowerCase()).not.toContain("<script");
       }
     }
+  });
+
+  it("separates filtered table results across projects, tables and refreshes", () => {
+    const binding = { id: "rows", function: "overview", args: {}, table: "findings" };
+    const input = preview({ projectRoot: "first", bindings: [binding] });
+    const scope = liveCacheScope(input);
+    expect(liveCacheScope({ ...input, projectRoot: "second" })).not.toBe(scope);
+    expect(liveCacheScope({ ...input, bindings: [{ ...binding, table: "other" }] })).not.toBe(scope);
+    expect(liveCacheScope({ ...input, lastRefreshedAt: "2026-11-24T13:00:01.000Z" })).not.toBe(scope);
   });
 
   it("maps default args to the snapshot and other args to the query route", async () => {

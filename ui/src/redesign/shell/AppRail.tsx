@@ -1,4 +1,5 @@
 import type { CapacityHealth } from "../../api";
+import { agentsPath } from "../../routes";
 import { Keycap } from "../Keycap";
 import { NAV_GROUPS } from "./navConfig";
 import {
@@ -147,7 +148,7 @@ export function AppRail({
                   className={`flex h-8 items-center gap-2.5 rounded-lg px-2.5 no-underline${
                     active ? " bg-[var(--sf-active)]" : ""
                   }${item.soon ? " opacity-60" : ""}`}
-                  href={item.href}
+                  href={item.id === "agents" ? `#${agentsPath()}` : item.href}
                   aria-current={active ? "page" : undefined}
                   aria-disabled={item.soon ? true : undefined}
                   onClick={(e) => {

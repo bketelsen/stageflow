@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { deleteArtifact, type ArtifactDataResponse, type ArtifactLiveView } from "../../api/artifacts";
-import { artifactDetailPath, artifactsPath, navigate } from "../../routes";
+import { agentsApi } from "../../api/agents";
+import { agentSessionPath, artifactDetailPath, artifactsPath, navigate } from "../../routes";
 import { MODAL_SCRIM_PT, OVERLAY_SCRIM_CLASS } from "../overlay/overlayScrimClasses";
+import { useResource } from "../agents/model/hooks";
+import { relativeTime } from "../agents/model/format";
 import { Inspector } from "../shell/Inspector";
 import { PageHeader } from "../shell/PageHeader";
 import {
@@ -11,6 +14,7 @@ import {
   formatLiveRefreshed,
   formatLiveSnapshotJson,
   LIVE_VERSION_SNAPSHOT_NOTE,
+  recentOperatorChats,
   type ArtifactDetailMeta,
   type ArtifactVersionRowModel,
 } from "./artifactDetailModel";
@@ -35,6 +39,39 @@ function LinkButton({ label, onClick }: { label: string; onClick: () => void }) 
     <button type="button" className="text-left underline decoration-[var(--sf-hairline)]" onClick={onClick}>
       {label}
     </button>
+  );
+}
+
+function ArtifactConversations({ agentId, projectRoot, sessionId }: NonNullable<ArtifactDetailMeta["chat"]>) {
+  const recent = useResource(
+    sessionId ? null : JSON.stringify([projectRoot, agentId]),
+    () => agentsApi.sessions(agentId, { project_root: projectRoot, limit: 25 }),
+    { kind: "agent" },
+  );
+  const href = (id: string) => `#${agentSessionPath(agentId, id, projectRoot)}`;
+  const chats = recentOperatorChats(recent.data?.sessions ?? []);
+  return (
+    <section className="flex flex-col gap-2 border-b border-[var(--sf-hairline)] pb-3" aria-label="Conversations">
+      <div className="flex items-center justify-between gap-2">
+        <span className="truncate text-[13px] font-medium text-[var(--sf-text-1)]">Chat with {agentId}</span>
+        <a className="shrink-0 rounded-md border border-[var(--sf-hairline-strong)] bg-[var(--sf-raised)] px-2.5 py-1 text-xs text-[var(--sf-text-1)]" href={href("new")}>New chat</a>
+      </div>
+      {sessionId ? (
+        <a className="text-[13px] text-[var(--sf-running)] hover:underline" href={href(sessionId)}>Open source conversation</a>
+      ) : recent.error ? (
+        <span className="text-xs text-[var(--sf-text-3)]">Could not load recent chats</span>
+      ) : chats.length ? (
+        <>
+          <span className="text-[11px] uppercase tracking-wide text-[var(--sf-text-3)]">Recent chats</span>
+          {chats.map((row) => (
+            <a key={row.id} className="flex items-center gap-2 text-[13px] text-[var(--sf-running)] hover:underline" href={href(row.id)}>
+              <span className="flex-1 truncate" title={row.title ?? row.id}>{row.title ?? row.id}</span>
+              <span className="shrink-0 text-xs text-[var(--sf-text-3)]">{relativeTime(row.updatedAt)}</span>
+            </a>
+          ))}
+        </>
+      ) : null}
+    </section>
   );
 }
 
@@ -75,23 +112,19 @@ function LiveSection({
   live,
   data,
   historical,
-  refreshing,
   refreshError,
   updatedAgo,
   autoNote,
   nowMs,
-  onRefresh,
   onReviewOrigins,
 }: {
   live: ArtifactLiveView;
   data: ArtifactDataResponse | null;
   historical: boolean;
-  refreshing: boolean;
   refreshError: string | null;
   updatedAgo?: string | null;
   autoNote?: string | null;
   nowMs?: number;
-  onRefresh?: () => void;
   onReviewOrigins?: () => void;
 }) {
   const status = data?.status ?? live.status;
@@ -119,6 +152,7 @@ function LiveSection({
           <div key={binding.id} className="text-[13px] text-[var(--sf-text-1)]">
             <span className="sf-mono">{binding.id}</span>
             <span> {binding.function} </span>
+            {binding.table ? <span>from <span className="sf-mono">{binding.table}</span> </span> : null}
             <span className="sf-mono">{compactJson(binding.args)}</span>
             <span className="sf-pill ml-2">
               <span className="sf-pill__label">Read-only</span>
@@ -163,16 +197,6 @@ function LiveSection({
             </details>
           );
         })}
-        {onRefresh ? (
-          <button
-            type="button"
-            className="h-8 w-fit rounded-lg border border-[var(--sf-hairline-strong)] px-3 text-[13px] text-[var(--sf-text-1)] disabled:opacity-50"
-            disabled={refreshing}
-            onClick={onRefresh}
-          >
-            {refreshing ? "Refreshing…" : "Refresh now"}
-          </button>
-        ) : null}
         {refreshError ? (
           <p role="alert" className="text-[13px] text-[var(--sf-fail)]">
             {refreshError}
@@ -296,11 +320,21 @@ export function ArtifactDetailView({
   livePreview?: LivePreviewInput | null;
   liveHtml?: LiveHtmlFrameProps | null;
 }) {
-  const refresh = preview?.mode === "unavailable" ? undefined : onRefresh;
+  const refresh = live && !historicalSnapshots && preview?.mode !== "unavailable" ? onRefresh : undefined;
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--sf-ground)]">
       <PageHeader
         title={meta.title}
+        actions={refresh ? (
+          <button
+            type="button"
+            className="h-8 w-fit rounded-lg border border-[var(--sf-hairline-strong)] px-3 text-[13px] text-[var(--sf-text-1)] disabled:opacity-50"
+            disabled={refreshing}
+            onClick={refresh}
+          >
+            {refreshing ? "Refreshing…" : "Refresh now"}
+          </button>
+        ) : null}
         crumbs={[{ label: "Artifacts", onClick: onBack }]}
       />
       <div className="flex min-h-0 flex-1">
@@ -319,6 +353,7 @@ export function ArtifactDetailView({
           />
         </main>
         <Inspector title="Details">
+          {meta.chat && !viewing ? <ArtifactConversations {...meta.chat} /> : null}
           <dl>
             <MetaLine label="Title">{meta.title}</MetaLine>
             <MetaLine label="Kind">
@@ -357,12 +392,10 @@ export function ArtifactDetailView({
                 live={live}
                 data={liveData ?? null}
                 historical={historicalSnapshots === true}
-                refreshing={refreshing === true}
                 refreshError={refreshError ?? null}
                 updatedAgo={updatedAgo}
                 autoNote={autoNote}
                 nowMs={nowMs}
-                onRefresh={refresh}
                 onReviewOrigins={onReviewOrigins}
               />
             ) : null}

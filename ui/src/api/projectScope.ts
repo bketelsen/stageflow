@@ -22,8 +22,17 @@ export function clearScopesOutside(hash: string): void {
   }
 }
 
+export function syncSurfaceScope(hash: string): void {
+  clearScopesOutside(hash);
+  const [path, query] = hash.split("?", 2);
+  if (path === "#/agents" || path?.startsWith("#/agents/")) {
+    setSurfaceScope("agents", new URLSearchParams(query).get("project_root") ?? undefined);
+  }
+}
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("hashchange", () => clearScopesOutside(window.location.hash));
+  syncSurfaceScope(window.location.hash);
+  window.addEventListener("hashchange", () => syncSurfaceScope(window.location.hash));
 }
 
 export function withSurfaceScope(path: string, surface: ScopedSurface): string {

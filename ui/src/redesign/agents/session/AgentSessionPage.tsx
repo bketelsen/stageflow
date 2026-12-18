@@ -21,6 +21,7 @@ import { InlinePreviewCard } from "../../../chat/parts/artifactRefPart";
 import { registerBuiltinUiParts } from "../../../chat/parts/builtins";
 
 registerBuiltinUiParts();
+import { getSurfaceScope } from "../../../api/projectScope";
 import { agentPath, agentRunPath, agentSessionPath, agentsPath, navigate } from "../../../routes";
 import { showToast } from "../../../toast";
 import { AgentLoadError } from "../AgentLoadState";
@@ -333,6 +334,8 @@ function Timeline({ detail, now }: { detail: AgentSessionDetail; now: number }) 
 
 function SessionView({ agent, sessionId }: { agent: AgentDetail; sessionId: string | null }) {
   const agentId = agent.agent.id;
+  // Pin even the default project while a first reply is streaming.
+  const project = getSurfaceScope("agents") ?? null;
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState<{ prompt: string; reply: string; preview: { phase: "skeleton" | "error"; message?: string } | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -403,9 +406,9 @@ function SessionView({ agent, sessionId }: { agent: AgentDetail; sessionId: stri
       setDetail(next);
       setNow(Date.now());
       // A new session gets its own URL once the first reply is stored.
-      if (!sessionId) navigate(agentSessionPath(agentId, next.session.id));
+      if (!sessionId) navigate(agentSessionPath(agentId, next.session.id, project));
     } catch (error) {
-      if (!sessionId && openedId) navigate(agentSessionPath(agentId, openedId));
+      if (!sessionId && openedId) navigate(agentSessionPath(agentId, openedId, project));
       if (!controller.signal.aborted) showToast(error instanceof AgentApiError ? error.message : "The agent could not reply");
       void refresh();
     } finally {

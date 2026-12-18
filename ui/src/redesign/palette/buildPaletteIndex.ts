@@ -1,4 +1,5 @@
 import type { PipelineListing, RunSummary, TaskListing } from "../../api";
+import { agentsPath } from "../../routes";
 import type { CatalogSnapshot } from "../../catalog/source";
 import { runTaskLabel } from "../../catalog/displayCatalogPath";
 import { runShortId } from "../../catalogJoin";
@@ -175,7 +176,7 @@ function navRows(query: string, onNavigate: (path: string) => void): PaletteItem
       context: nav.path,
       keywords: nav.label,
       score: score || (query ? 0 : 5),
-      run: () => onNavigate(nav.path),
+      run: () => onNavigate(nav.id === "agents" ? agentsPath() : nav.path),
     };
   }).filter((row) => row.score > 0 || !query);
 }

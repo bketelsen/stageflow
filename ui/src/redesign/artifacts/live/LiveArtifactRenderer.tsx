@@ -62,8 +62,14 @@ function awaitingDefaultSnapshot(input: LivePreviewInput): boolean {
   return !input.settled || input.refreshing === true;
 }
 
+export function liveCacheScope(input: LivePreviewInput): string {
+  const tables = input.bindings.filter((binding) => binding.table).map((binding) => [binding.id, binding.table]);
+  return canonicalJson([input.projectRoot, input.ownerKey, input.artifactId, tables, tables.length ? input.lastRefreshedAt : null]);
+}
+
 function previewIdentity(input: LivePreviewInput): string {
   return [
+    input.projectRoot ?? "",
     input.ownerKey,
     input.artifactId,
     input.program,
@@ -137,7 +143,8 @@ export function LiveArtifactRenderer(input: LivePreviewInput) {
     setVariantEpoch((epoch) => epoch + 1);
   };
 
-  const bindingKey = canonicalJson(input.bindings.map((binding) => ({ id: binding.id, function: binding.function, args: binding.args })));
+  const bindingKey = canonicalJson(input.bindings);
+  const scope = liveCacheScope(input);
   const query = useMemo<LiveQuery>(
     () => input.query ?? liveQueryFromHost(input.ownerKey, input.artifactId, input.projectRoot),
     [input.query, input.ownerKey, input.artifactId, input.projectRoot],
@@ -148,11 +155,11 @@ export function LiveArtifactRenderer(input: LivePreviewInput) {
         bindings: input.bindings,
         snapshots: input.snapshots,
         historical: input.historical,
-        cacheScope: `${input.ownerKey}\0${input.artifactId}`,
+        cacheScope: scope,
         query,
         onResult: (event) => onResultRef.current(event),
       }),
-    [bindingKey, canon, input.historical, input.ownerKey, input.artifactId, query],
+    [bindingKey, canon, input.historical, scope, query],
   );
   const onState = useCallback((state: Record<string, unknown>) => {
     stateRef.current = state;

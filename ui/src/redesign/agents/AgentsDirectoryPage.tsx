@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import { useHostInfo } from "../../hostInfo";
 import { LuChevronRight, LuClock, LuCopy, LuGlobe, LuMessageSquare, LuCircle, LuPlus, LuSearch, LuTriangleAlert } from "react-icons/lu";
 import { agentsApi, listAuthorDrafts, type AgentSummary } from "../../api/agents";
-import { agentCreatePath, agentPath } from "../../routes";
+import { agentCreatePath, agentPath, agentsPath, navigate } from "../../routes";
 import { loadChannelMeta } from "../connections/channelMeta";
 import { fetchChannelConnections } from "../../api";
 import {
@@ -21,7 +21,7 @@ import { InternalAgentsSection } from "./InternalAgentsSection";
 import { clampCursor, isCursorKey, moveCursor, shouldHandleCursorKey } from "./listCursor";
 import { MONO, NOWRAP, PAGE_BG } from "./agentsTokens";
 import { PageHeader as ShellPageHeader } from "../shell/PageHeader";
-import { getSurfaceScope, setSurfaceScope } from "../../api/projectScope";
+import { getSurfaceScope } from "../../api/projectScope";
 import { createLatestGuard } from "../shell/latestOnly";
 import { OtherProjectsNote } from "../shell/OtherProjectsNote";
 import { useHiddenInOtherProjects } from "../shell/useHiddenInOtherProjects";
@@ -319,7 +319,7 @@ export function AgentsDirectoryPage({ onNewAgent }: { onNewAgent: () => void }) 
   const [accessFor, setAccessFor] = useState<string | null>(null);
   const [providers, setProviders] = useState<Record<string, string>>({});
   const rowRefs = useRef<(HTMLAnchorElement | null)[]>([]);
-  const [scope, setScope] = useState<string | undefined>(() => getSurfaceScope("agents"));
+  const scope = getSurfaceScope("agents");
   const { hidden, roots } = useHiddenInOtherProjects({
     enabled: !loading,
     visible: agents,
@@ -327,10 +327,6 @@ export function AgentsDirectoryPage({ onNewAgent }: { onNewAgent: () => void }) 
     keyOf: (agent) => `${agent.id}\u0000${agent.updatedAt}`,
     scope,
   });
-  const switchScope = (root: string | undefined) => {
-    setSurfaceScope("agents", root);
-    setScope(root);
-  };
 
   const loadGuard = useRef(createLatestGuard()).current;
   const load = useCallback(async () => {
@@ -427,8 +423,8 @@ export function AgentsDirectoryPage({ onNewAgent }: { onNewAgent: () => void }) 
         <OtherProjectsNote
           hidden={hidden}
           scopeLabel={scope === undefined ? undefined : (roots.find((r) => r.project_root === scope)?.label ?? scope)}
-          onSwitch={switchScope}
-          onReset={() => switchScope(undefined)}
+          onSwitch={(root) => navigate(agentsPath(root))}
+          onReset={() => navigate(agentsPath(null))}
         />
 
         <DraftsSection drafts={drafts} />

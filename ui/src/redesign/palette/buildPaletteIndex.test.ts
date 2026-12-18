@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PipelineListing } from "../../api";
+import { syncSurfaceScope } from "../../api/projectScope";
 import type { CatalogSnapshot } from "../../catalog/source";
 import { buildPaletteIndex, reducePaletteArtifactSearch } from "./buildPaletteIndex";
 
@@ -14,6 +15,21 @@ const ctx = {
 };
 
 describe("buildPaletteIndex", () => {
+  it("opens the agent directory in the active project", () => {
+    let target = "";
+    const items = buildPaletteIndex({
+      snapshot: emptySnapshot, tasks: [], pipelines: [], query: "agents",
+      ctx: { ...ctx, onNavigate: (path) => { target = path; } },
+    });
+    try {
+      syncSurfaceScope("#/agents/frosty?project_root=%2Frepo%2Ftwo");
+      items.find((item) => item.id === "nav-agents")!.run();
+      expect(target).toBe("/agents?project_root=%2Frepo%2Ftwo");
+    } finally {
+      syncSurfaceScope("#/overview");
+    }
+  });
+
   it("ranks retry action when query matches", () => {
     const items = buildPaletteIndex({
       snapshot: emptySnapshot,

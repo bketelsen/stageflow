@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { getSurfaceScope, syncSurfaceScope, withSurfaceScope } from "./api/projectScope";
 import {
   artifactsPath,
   artifactDetailPath,
@@ -308,6 +309,45 @@ describe("function routes", () => {
 });
 
 describe("agent routes", () => {
+  afterEach(() => syncSurfaceScope("#/overview"));
+
+  it("restores the agent project from every navigation target with no previous scope", () => {
+    const root = "/repo/second #2 & demo";
+    syncSurfaceScope(`#${agentSessionPath("frosty", "new", root)}`);
+    const draft = agentCreatePath({ session: "draft&1" });
+    const run = agentRunPath("frosty", "s/1", "3");
+    expect(parseHash(`#${draft}`)).toEqual({ name: "agentCreate", authorSessionId: "draft&1" });
+    expect(parseHash(`#${run}`)).toEqual({ name: "agentRun", agentId: "frosty", sessionId: "s/1", runId: "3" });
+    for (const path of [
+      agentsPath(), agentCreatePath(), draft, agentPath("frosty"), agentPath("frosty", "edit"),
+      agentSessionPath("frosty", "new"), agentSessionPath("frosty", "earlier"), run,
+    ]) {
+      syncSurfaceScope("#/artifacts");
+      syncSurfaceScope(`#${path}`);
+      expect(getSurfaceScope("agents"), path).toBe(root);
+      expect(withSurfaceScope("/api/agents/frosty/chat", "agents")).toBe(
+        "/api/agents/frosty/chat?project_root=%2Frepo%2Fsecond+%232+%26+demo",
+      );
+    }
+  });
+
+  it("tracks directory switches, browser history, explicit projects and a return to the default", () => {
+    const first = agentsPath("/repo/one");
+    syncSurfaceScope(`#${first}`);
+    const second = agentsPath("/repo/two");
+    syncSurfaceScope(`#${second}`);
+    expect(agentPath("frosty")).toBe("/agents/frosty?project_root=%2Frepo%2Ftwo");
+    expect(agentSessionPath("frosty", "s", null)).toBe("/agents/frosty/sessions/s");
+    expect(agentRunPath("frosty", "s", "2", "workspace")).toBe("/agents/frosty/sessions/s/runs/2?project_root=workspace");
+    syncSurfaceScope(`#${first}`);
+    expect(agentPath("frosty")).toBe("/agents/frosty?project_root=%2Frepo%2Fone");
+    syncSurfaceScope(`#${agentsPath(null)}`);
+    expect(agentPath("frosty")).toBe("/agents/frosty");
+    syncSurfaceScope(`#${second}`);
+    syncSurfaceScope("#/agents/frosty");
+    expect(getSurfaceScope("agents")).toBeUndefined();
+  });
+
   it("opens the directory", () => {
     expect(parseHash(`#${agentsPath()}`)).toEqual({ name: "agents" });
     expect(parseHash(`#${agentSessionsPath()}`)).toEqual({ name: "agentSessions" });

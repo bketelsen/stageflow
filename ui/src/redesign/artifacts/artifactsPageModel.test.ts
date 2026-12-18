@@ -260,7 +260,7 @@ describe("artifacts page model", () => {
       }),
     ]);
     expect(row?.ownerLabel).toBe("agent · helper");
-    expect(row?.ownerPath).toBe("/agents/helper");
+    expect(row?.ownerPath).toBe("/agents/helper?project_root=examples");
     expect(artifactOwnerPath(owner, new Set(["helper"]))).toBe("/agents/helper");
     expect(artifactOwnerPath(owner, new Set(["other"]))).toBeNull();
     expect(artifactOwnerPath({ kind: "stage", pipeline: "sales", stage: "summarize" })).toBeNull();

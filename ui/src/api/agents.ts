@@ -323,7 +323,7 @@ export const agentsApi = {
     request<AgentDetail>(agentUrl(id, `/revisions/${revision}/restore`), "POST", { baseRevision }),
   sessions: (
     id: string,
-    query: { status?: SessionStatus; source?: string; q?: string; cursor?: string; limit?: number } = {},
+    query: { status?: SessionStatus; source?: string; q?: string; cursor?: string; limit?: number; project_root?: string } = {},
   ) => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) if (value !== undefined && value !== "") params.set(key, String(value));

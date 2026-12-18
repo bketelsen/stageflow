@@ -46,10 +46,12 @@ import {
   runStagePath,
   runStreamPath,
   agentSessionPath,
+  agentsPath,
   catalogPath,
   type Route,
 } from "./routes";
 import { applyRedesignAttribute, useRedesign } from "./redesign/flag";
+import { getSurfaceScope } from "./api/projectScope";
 import { AgentsRedesign } from "./redesign/agents/AgentsRedesign";
 import { FunctionsRedesign } from "./redesign/functions/FunctionsRedesign";
 import { ArtifactsPage } from "./redesign/artifacts/ArtifactsPage";
@@ -143,7 +145,7 @@ function ConsoleRoot() {
         go(catalogPath({ tab: "stages" }));
         return;
       }
-      go(`/${id}`);
+      go(id === "agents" ? agentsPath() : `/${id}`);
     },
     [go],
   );
@@ -276,7 +278,7 @@ function ConsoleRoot() {
   } else if (route.name === "agentSessions") {
     content = <AgentSessionsPage />;
   } else if (agentsRouteProps(route)) {
-    content = <AgentsRedesign {...agentsRouteProps(route)!} />;
+    content = <AgentsRedesign key={getSurfaceScope("agents")} {...agentsRouteProps(route)!} />;
   } else if (route.name === "trigger") {
     content = (
       <TriggersPage

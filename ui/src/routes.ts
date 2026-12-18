@@ -1,3 +1,4 @@
+import { getSurfaceScope } from "./api/projectScope";
 import type { InboxTabId } from "./redesign/inbox/inboxTab";
 import { inboxPath as inboxPathWithTab } from "./redesign/inbox/inboxTab";
 
@@ -216,8 +217,8 @@ export function memoryPath(memoryId: string): string {
   return `/memories/${encodeURIComponent(memoryId)}`;
 }
 
-export function agentsPath(): string {
-  return "/agents";
+export function agentsPath(projectRoot?: string | null): string {
+  return agentProjectPath("/agents", projectRoot);
 }
 
 export function functionsPath(): string {
@@ -237,21 +238,33 @@ export function agentSessionsPath(): string {
 }
 
 export function agentCreatePath(opts?: { session?: string }): string {
-  if (!opts?.session) return "/agents/new";
-  return `/agents/new?session=${encodeURIComponent(opts.session)}`;
+  const query = opts?.session ? `?session=${encodeURIComponent(opts.session)}` : "";
+  return agentProjectPath(`/agents/new${query}`);
 }
 
-export function agentPath(agentId: string, screen: "detail" | "edit" = "detail"): string {
-  const base = `/agents/${encodeURIComponent(agentId)}`;
-  return screen === "edit" ? `${base}/edit` : base;
+function agentProjectPath(path: string, projectRoot: string | null = getSurfaceScope("agents") ?? null): string {
+  if (!projectRoot) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ project_root: projectRoot })}`;
 }
 
-export function agentSessionPath(agentId: string, sessionId: string): string {
-  return `${agentPath(agentId)}/sessions/${encodeURIComponent(sessionId)}`;
+function agentBase(agentId: string): string {
+  return `/agents/${encodeURIComponent(agentId)}`;
 }
 
-export function agentRunPath(agentId: string, sessionId: string, runId: string): string {
-  return `${agentSessionPath(agentId, sessionId)}/runs/${encodeURIComponent(runId)}`;
+export function agentPath(agentId: string, screen: "detail" | "edit" = "detail", projectRoot?: string): string {
+  return agentProjectPath(agentBase(agentId) + (screen === "edit" ? "/edit" : ""), projectRoot);
+}
+
+function agentSessionBase(agentId: string, sessionId: string): string {
+  return `${agentBase(agentId)}/sessions/${encodeURIComponent(sessionId)}`;
+}
+
+export function agentSessionPath(agentId: string, sessionId: string, projectRoot?: string | null): string {
+  return agentProjectPath(agentSessionBase(agentId, sessionId), projectRoot);
+}
+
+export function agentRunPath(agentId: string, sessionId: string, runId: string, projectRoot?: string): string {
+  return agentProjectPath(`${agentSessionBase(agentId, sessionId)}/runs/${encodeURIComponent(runId)}`, projectRoot);
 }
 
 function withQuery(base: string, params: URLSearchParams): string {

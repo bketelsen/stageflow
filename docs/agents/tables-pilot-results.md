@@ -71,3 +71,19 @@ A fresh Incus VM reproduced `input_limit` with ten rows of 30,000 bytes of UTF-8
 Typecheck and 492 focused tests in 29 files passed offline. Tests verified that an ask-first read or a function declaring GET access prevented the table read, and that a missing table and an unavailable store produced different errors. A changed timeout on an existing unattached function stopped automatic attachment.
 
 A rapid return from chat exposed a stale count. The program’s own Refresh button ran the default query against the previous snapshot. We removed that button and verified in Chromium that **Refresh now** in the console requests a fresh snapshot even within the 30-second window. A filtered query has its own cache.
+
+## Conversations from the overview
+
+We installed Frosty under the same agent ID in two registered roots in an Incus VM. In Chromium, we opened **New chat** from the second project’s overview and asked Qwen to track Alpha and Beta. From **Recent chats**, we resumed the conversation to defer Alpha. The published backlog’s **Open source conversation** returned to that same session. Reloading preserved the project. A new conversation correctly identified Alpha’s reason and revisit date. The first project still had no findings or sessions, and both public chat links stayed off.
+
+A follow-up test exposed a cached Open filter that still listed Alpha after a refresh. The Host now considers a filtered table result stale when a newer default snapshot exists. With networking disabled in the VM, we changed Beta’s status while the Open filter was active. **Refresh now** removed Beta immediately. Restoring the status and refreshing brought it back within the same 30-second window.
+
+Typecheck, both builds, the UI size checks, 72 focused Host tests and 136 focused UI tests passed. The console opens conversations. The embedded program stays read-only.
+
+### Conversation navigation review
+
+We reproduced a second way to lose the project. The original chat link survived a reload, but its **Sessions** breadcrumb opened an agent URL without a project. Reloading that page requested Frosty from the default project.
+
+In a fresh Incus VM, we followed the same path after the fix. Chromium kept the second project through the directory, editor, session list, conversation and run inspector. We checked reloads, browser Back, the navigation rail and switching back to the default project. With two installations named Frosty, Qwen saved `demo/alpha#flaky-test` after a reload. All 29 requests to Frosty in the conversation trial carried the second project. The default installation had no sessions or findings.
+
+Typecheck, both builds, UI size checks, 140 focused UI tests and 14 focused Host tests passed offline. The overview still uses snapshots. Choose **Refresh now** after a chat decision to update the active filter immediately.

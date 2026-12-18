@@ -1,3 +1,4 @@
+import type { AgentSession } from "../../api/agents";
 import type { ArtifactRecord } from "../../api/artifacts";
 import { artifactKindLabel, artifactOwnerLabel, artifactOwnerPath } from "./artifactsPageModel";
 import { previewFromContent, type StaticPreview } from "./renderers/previewModel";
@@ -9,6 +10,7 @@ export type ArtifactDetailMeta = {
   kindLabel: string;
   ownerLabel: string;
   ownerPath: string | null;
+  chat?: { agentId: string; projectRoot: string; sessionId: string | null };
   sizeLabel: string;
   contentType: string;
   createdLabel: string;
@@ -19,6 +21,10 @@ export type ArtifactDetailMeta = {
   runPath: string | null;
   stagePath: string | null;
 };
+
+export function recentOperatorChats(sessions: readonly Pick<AgentSession, "id" | "title" | "source" | "updatedAt">[]) {
+  return sessions.filter((row) => ["console", "cli", "mcp"].includes(row.source)).slice(0, 3);
+}
 
 export function formatArtifactSize(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) return "—";
@@ -79,12 +85,16 @@ export function artifactDetailMeta(
 ): ArtifactDetailMeta {
   const runId = record.source.run_id;
   const stageId = record.source.stage_id;
+  const ownerPath = artifactOwnerPath(record.owner, knownAgentIds, record.project);
   return {
     title: record.title,
     kind: record.kind,
     kindLabel: artifactKindLabel(record.kind),
     ownerLabel: artifactOwnerLabel(record.owner),
-    ownerPath: artifactOwnerPath(record.owner, knownAgentIds),
+    ownerPath,
+    chat: ownerPath && record.owner.kind === "agent" && record.scope !== "session"
+      ? { agentId: record.owner.agent, projectRoot: record.project.id, sessionId: record.source.session_id }
+      : undefined,
     sizeLabel: formatArtifactSize(record.size_bytes),
     contentType: record.content_type ?? "—",
     createdLabel: formatArtifactTimestamp(record.created_at),
