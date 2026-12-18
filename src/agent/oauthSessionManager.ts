@@ -5,6 +5,7 @@ import { CredentialSynchronizationError } from "@earendil-works/pi-coding-agent"
 import type { AuthEvent, AuthPrompt } from "@earendil-works/pi-ai";
 import {
   defaultContext,
+  loginOauthOnRuntime,
   openRuntime,
   statusForProvider,
   ProviderAuthError,
@@ -296,7 +297,7 @@ export function createOAuthLoginSessionManager(): OAuthLoginSessionManager {
     void (async () => {
       try {
         try {
-          await oauthAttempt(() => runtime.login(providerId, "oauth", interaction));
+          await oauthAttempt(() => loginOauthOnRuntime(runtime, providerId, interaction));
         } catch (err) {
           if (
             loginMode === "auto-device" &&
@@ -309,7 +310,7 @@ export function createOAuthLoginSessionManager(): OAuthLoginSessionManager {
               type: "info",
               message: DEVICE_CODE_UNAVAILABLE_MESSAGE,
             });
-            await oauthAttempt(() => runtime.login(providerId, "oauth", interaction));
+            await oauthAttempt(() => loginOauthOnRuntime(runtime, providerId, interaction));
           } else {
             throw err;
           }

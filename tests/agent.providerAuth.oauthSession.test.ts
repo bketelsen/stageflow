@@ -5,6 +5,7 @@ import path from "node:path";
 import { CredentialSynchronizationError } from "@earendil-works/pi-coding-agent";
 import type { AuthInteraction, Provider } from "@earendil-works/pi-ai";
 import {
+  loginWithOauth,
   makeMutationLock,
   ProviderAuthError,
   type ProviderAuthContext,
@@ -16,6 +17,7 @@ import {
   type OAuthLoginSessionManager,
 } from "../src/agent/oauthSessionManager.js";
 import { writeCredentialSourceToFile } from "../src/runtime/settingsFile.js";
+import { runWithExplicitAuthPath } from "../src/runtime/credentialBinding.js";
 
 function fakeProvider(partial: {
   id: string;
@@ -133,6 +135,33 @@ describe("providerAuth oauth sessions", () => {
 
   beforeEach(() => {
     sessions = createOAuthLoginSessionManager();
+  });
+
+  it("supplies the same installation UUID to console and CLI OAuth within a credential directory", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "sf-oauth-install-"));
+    const ids: (string | undefined)[] = [];
+    const runtime = createFakeRuntime();
+    const login = runtime.login;
+    runtime.login = async (id, type, interaction, options) => {
+      ids.push(options?.getDeviceId?.());
+      return login(id, type, interaction);
+    };
+    const ctx = makeTestContext(runtime);
+    const cliLogin = () => loginWithOauth(root, "oauth-provider", {
+      notify() {},
+      async prompt() { throw new Error("unexpected prompt"); },
+    }, ctx);
+    await runWithExplicitAuthPath(path.join(root, "agent", "auth.json"), async () => {
+      const session = await sessions.start(root, "oauth-provider", ctx);
+      await waitFor(() => sessions.get(session.id)?.status === "completed");
+      await cliLogin();
+    });
+    await runWithExplicitAuthPath(path.join(root, "other", "auth.json"), cliLogin);
+    expect(ids).toHaveLength(3);
+    expect(ids[0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).toBeDefined();
+    expect(ids[2]).not.toBe(ids[0]);
   });
 
   it("auth_url then manual_code completes without retaining the answer", async () => {
