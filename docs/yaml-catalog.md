@@ -335,7 +335,7 @@ Sequential and fan-in edges: consumer `io.input` must be a structural subset of 
 
 ```yaml
 id: story-handoff
-model: anthropic/claude-sonnet-4-5
+model: anthropic/claude-sonnet-5-5
 schemas:
   story-slice:
     type: object
@@ -398,14 +398,14 @@ id: hello
 stages:
   - id: research
     system_prompt: Summarize the task goal.
-    model: anthropic/claude-sonnet-4-5
+    model: anthropic/claude-sonnet-5-5
 ```
 
 Pipeline-level `model` with omitted stage `model` (filled from the pipeline default):
 
 ```yaml
 id: hello
-model: anthropic/claude-sonnet-4-5
+model: anthropic/claude-sonnet-5-5
 stages:
   - id: research
     system_prompt: Summarize the task goal.
@@ -646,7 +646,7 @@ Canonical sample: [`tests/fixtures/pipelines/clone-chain-smallest.pipeline.yaml`
 
 ```yaml
 id: clone-chain-smallest
-model: anthropic/claude-sonnet-4-5
+model: anthropic/claude-sonnet-5-5
 schemas:
   Issue:
     type: object
@@ -1619,7 +1619,7 @@ task:
   goal: Review the change and list defects.
 defaults:
   repeats: 3
-  judge: anthropic/claude-sonnet-4-5
+  judge: anthropic/claude-sonnet-5-5
   pass_threshold: 0.8
   max_cost_usd: 2
   concurrency: 4
@@ -1817,7 +1817,7 @@ Declares catalog roots for **`sf validate`** (manifest-all) and operator-console
 
 ```yaml
 version: 1
-# model: anthropic/claude-sonnet-4-5   # optional global default LLM id
+# model: anthropic/claude-sonnet-5-5   # optional global default LLM id
 # agent: pi                            # optional global default backend
 catalog:
   pipelines:

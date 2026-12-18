@@ -113,7 +113,7 @@ If still unset after that chain, load/run fails with a clear error — Stageflow
 Stages may still set an explicit model:
 
 ```yaml
-model: anthropic/claude-sonnet-4-5
+model: anthropic/claude-sonnet-5-5
 ```
 
 Or omit it when a pipeline or manifest default fills the value. The provider must be configured before runs succeed. Validation does **not** check provider auth — that is checked at run time.

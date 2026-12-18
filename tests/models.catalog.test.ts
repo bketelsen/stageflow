@@ -8,6 +8,7 @@ import {
   ModelCatalog,
   type CatalogRuntime,
 } from "../src/models/catalog.js";
+import { createLocalModelAccess } from "../src/models/localModelAccess.js";
 import { writeFactorySettings } from "../src/runtime/settingsFile.js";
 import { bindStageflowHomeForTests } from "./helpers/workspaceTestHarness.js";
 
@@ -70,6 +71,18 @@ describe("model catalog", () => {
       free: false,
       nativeTools: false,
     });
+  });
+
+  it("lists GPT-6.2 Sol from the bundled OpenAI catalog without a network refresh", async () => {
+    const access = createLocalModelAccess({ resolveAuthPath: () => path.join(home, "auth.json") });
+    const runtime = await access.openModelRuntime({ owner: LOCAL_OWNER, purpose: "catalog", refreshOnCreate: false });
+    if (!runtime) throw new Error("Missing Pi runtime");
+    const { runtime: offline } = fakeRuntime({
+      connected: ["openai"],
+      models: { openai: [...runtime.getModels("openai")] },
+    });
+    const snapshot = await catalogFor(offline).snapshot();
+    expect(snapshot.models).toContain("openai/gpt-6.2-sol");
   });
 
   it("asks connected providers live and surfaces models newer than the built-in list", async () => {
