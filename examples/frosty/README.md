@@ -46,7 +46,7 @@ Run one import at a time per project. Each successful repository gets one write 
 
 The optional worker runs the same collector on an operator timer. Frosty can choose an interval and thresholds for each repository in the operator’s command. The routine is a table row. There is no model call during a check, no GitHub token, and no general code execution grant. It leaves the agent’s own report schedule available.
 
-1. Enable Frosty using the updated starter instructions. Existing installations can copy the watch paragraph from [the fixture](../../tests/fixtures/agents/frosty.agent.yaml). The worker checks the agent’s enablement and requires both table tools without ask-first at the start of each pass.
+1. Enable Frosty using the updated starter instructions. Existing installations can copy the watch paragraph from [the fixture](../../tests/fixtures/agents/frosty.agent.yaml). At the start of each pass the worker checks that Frosty is enabled and holds both table grants. Ask-first can remain on for either tool. The Host checks approvals when Frosty edits a watch in chat. The worker uses the operator’s Host connection for its own reads and writes.
 2. Choose the repositories and run the command below once. A new repository starts paused. Only names supplied on the command line can be fetched. Anyone able to edit this project’s tables can change the watch settings within that list.
 3. Ask “Watch frostyard/chairlift every six hours. Flag two or more open PRs or at least one failed run.” Run the same command again, then ask “Read github_watch. What needs attention, and when did it last succeed?”
 4. To automate, run that command hourly with your scheduler. Use the same checkout, Host URL and local control-token environment. Keep one worker per project. A Linux example follows.
@@ -84,8 +84,9 @@ WantedBy=timers.target
 
 Run `systemctl --user daemon-reload` and `systemctl --user enable --now frosty-watch.timer`. Check `journalctl --user -u frosty-watch.service`. Stop future checks with `systemctl --user disable --now frosty-watch.timer`. A user timer needs the user manager running. A saved plan alone never starts a timer.
 
-- `github_watch` uses lowercase `owner/repo` keys. Change `enabled`, `every_hours` (whole hours), `min_prs` or `min_failures` in chat. Zero disables that condition. Both counts describe the collected pages. Only the Actions conclusion `failure` counts as a failure.
+- `github_watch` uses lowercase `owner/repo` keys. Change `enabled`, `every_hours` (whole hours), `min_prs` or `min_failures` in chat. Zero disables that condition. Within the ten sampled runs, `min_failures` counts workflows whose most recent completed run by run number concluded `failure`. A newer success clears an older failure for that workflow. A different workflow going green cannot clear it.
 - On each pass the worker re-evaluates thresholds against the most recent successful import. A manual import also counts. The next check is due on the UTC hour, measured from the hour of that import. A missed interval catches up once. After a crash, the saved repository row determines whether another fetch is due.
+- Read `last_pass` on the `worker` row to see when the most recent pass finished, even with all watches paused or a repository error. A disabled agent skips the pass and logs why. A stale timestamp can also mean the Host was unreachable. Check the journal before assuming the timer stopped.
 - Read `last_success`, `next_due`, `attention` and `error` together. On fetch failure the old snapshot remains, other repositories continue and the process exits unsuccessfully. The next tick retries. If the Host itself is unavailable, check the service log. Ask Frosty to pause a watch to stop future checks. The worker never changes `findings`.
 
 ## Export and review

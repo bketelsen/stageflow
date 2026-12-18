@@ -585,30 +585,40 @@ it("collects only due operator-listed watches, reuses saved results and honors r
     const metadata = { updated_at: "2026-01-01T00:00:00Z", html_url: "https://github.com/frostyard/" + repo };
     if (url.pathname.endsWith("/issues")) return Response.json([{ ...metadata, number: 1, pull_request: {}, state: "open" }]);
     if (url.pathname.endsWith("/runs")) return Response.json({ workflow_runs: [
-      { ...metadata, id: 100, conclusion: "failure", head_sha: "aaa" },
-      { ...metadata, id: 101, conclusion: "cancelled", head_sha: "bbb" },
+      { ...metadata, id: 100, workflow_id: 1, run_number: 2, conclusion: "failure", head_sha: "aaa" },
+      { ...metadata, id: 101, workflow_id: 2, run_number: 4, conclusion: "success", head_sha: "bbb" },
+      { ...metadata, id: 102, workflow_id: 2, run_number: 3, conclusion: "failure", head_sha: "ccc" },
+      { ...metadata, id: 103, workflow_id: 1, run_number: 3, conclusion: null, status: "queued", head_sha: "ddd" },
     ] });
     return Response.json({ ...metadata, full_name: "frostyard/" + repo, default_branch: "main", private: false });
   });
   try {
     await share("sample", sample);
     await share("install", sample, target, "local/test");
+    const log = vi.spyOn(console, "log");
     await tick();
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("Frosty is disabled"));
+    log.mockRestore();
     expect((await table(target, "read_table", { table: undefined })).tables).toEqual(["findings"]);
     expect((await fetch(base + "/enable" + query, { method: "POST" })).ok).toBe(true);
     await tick();
     expect(await status("snosi")).toMatchObject({ enabled: false, every_hours: 24 });
+    const worker = async () => (await table(target, "read_table", { table: "github_watch" })).rows
+      .find((row: { key: string }) => row.key === "worker").values;
+    const firstPass = (await worker()).last_pass;
+    expect(Date.parse(firstPass)).toBeGreaterThan(0);
     expect(requests).toEqual([]);
     await watch("snosi", { enabled: true, every_hours: 6, min_prs: 2 });
     await watch("firn", { enabled: true, min_failures: 2 });
     await watch("unlisted", { enabled: true, min_prs: 1, min_failures: 1, every_hours: 1 });
     await expect(tick()).rejects.toThrow("frostyard/snosi");
     expect((await status("snosi")).error).toMatch(/failed/);
+    expect((await worker()).last_pass).not.toEqual(firstPass);
     expect(await status("firn")).toMatchObject({ attention: "Open PRs: 1", error: "" });
     broken = false;
     await tick();
     const saved = await status("snosi");
-    expect(saved).toMatchObject({ attention: "Failed runs: 1", every_hours: 6, error: "" });
+    expect(saved).toMatchObject({ attention: "Failing workflows: 1", every_hours: 6, error: "" });
     expect(Date.parse(saved.next_due)).toBeGreaterThan(Date.parse(saved.last_success));
     await watch("snosi", { last_success: "", attention: "", min_failures: 0, min_prs: 1 });
     await tick();
@@ -630,13 +640,26 @@ it("collects only due operator-listed watches, reuses saved results and honors r
     expect((await status("firn")).error).toBe("");
     const current = await agent(target);
     const definition = parse(current.yaml);
-    definition.approvals = { ask_first: ["stageflow.write_table"] };
+    definition.approvals = { ask_first: ["stageflow.read_table", "stageflow.write_table"] };
     expect((await fetch(base + "/save" + query, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ definition, baseRevision: current.agent.revision }),
     })).ok).toBe(true);
-    await expect(tick()).rejects.toThrow("unattended");
-    expect(requests).toHaveLength(10);
+    await table(target, "write_table", {
+      table: "github", rows: [{ key: "frostyard/firn", set: { observed_at: "2025-01-01T00:00:00Z" } }],
+    });
+    await tick();
+    expect(requests).toHaveLength(13);
+    const revised = await agent(target);
+    const limited = parse(revised.yaml);
+    limited.tools.stageflow = { tools: ["read_table"] };
+    limited.approvals = { ask_first: [] };
+    expect((await fetch(base + "/save" + query, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ definition: limited, baseRevision: revised.agent.revision }),
+    })).ok).toBe(true);
+    await expect(tick()).rejects.toThrow("both table tools");
+    expect(requests).toHaveLength(13);
     expect((await table(target, "read_table")).rows).toEqual([]);
     expect((await (await fetch(base + "/sessions" + query)).json()).sessions).toEqual([]);
   } finally {

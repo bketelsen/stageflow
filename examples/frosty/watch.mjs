@@ -1,14 +1,14 @@
 const hour = 3_600_000;
 const columns = {
   enabled: "boolean", every_hours: "number", min_prs: "number", min_failures: "number",
-  last_success: "string", next_due: "string", error: "string", attention: "string",
+  last_pass: "string", last_success: "string", next_due: "string", error: "string", attention: "string",
 };
 const defaults = { enabled: false, every_hours: 24, min_prs: 1, min_failures: 1 };
 
 function reasons(plan, summary) {
   const flags = [];
   if (plan.min_prs && summary.pull_requests >= plan.min_prs) flags.push(`Open PRs: ${summary.pull_requests}`);
-  if (plan.min_failures && summary.failures >= plan.min_failures) flags.push(`Failed runs: ${summary.failures}`);
+  if (plan.min_failures && summary.failed_workflows >= plan.min_failures) flags.push(`Failing workflows: ${summary.failed_workflows}`);
   return flags.join(", ");
 }
 
@@ -38,7 +38,7 @@ export async function runWatches({ repositories, read, call, refresh, previous }
     }
     // An hourly tick may drift by seconds. Use the hour of the last successful
     // import, including a manual refresh or one saved just before a crash.
-    if (!summary || summary.failures === undefined || !(next(summary).getTime() > Date.now())) {
+    if (!summary || summary.failed_workflows === undefined || !(next(summary).getTime() > Date.now())) {
       try {
         summary = await refresh(key);
       } catch {
@@ -53,5 +53,6 @@ export async function runWatches({ repositories, read, call, refresh, previous }
     };
     if (Object.entries(result).some(([field, value]) => plan[field] !== value)) await save(key, result);
   }
+  await save("worker", { last_pass: new Date().toISOString() });
   if (errors.length) throw new Error("Check github_watch for " + errors.join(", "));
 }

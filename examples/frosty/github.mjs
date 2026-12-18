@@ -7,7 +7,7 @@ import { runWatches } from "./watch.mjs";
 const columns = {
   repo: "string", snapshot: "string", observed_at: "string", kind: "string", url: "string",
   ref: "string", state: "string", updated_at: "string", branch: "string", sha: "string",
-  issues: "number", pull_requests: "number", runs: "number", failures: "number", more_open: "boolean", more_runs: "boolean",
+  issues: "number", pull_requests: "number", runs: "number", failed_workflows: "number", more_open: "boolean", more_runs: "boolean",
 };
 
 async function page(endpoint) {
@@ -17,6 +17,16 @@ async function page(endpoint) {
   });
   if (!response.ok) throw new Error(`GitHub GET ${endpoint} returned ${response.status}. Check the repository and public API rate limit.`);
   return { data: await response.json(), more: response.headers.get("link")?.includes('rel="next"') ?? false };
+}
+
+function failedWorkflows(runs) {
+  const latest = new Map();
+  for (const run of runs) {
+    if (!run.conclusion) continue;
+    const prior = latest.get(run.workflow_id);
+    if (!prior || run.run_number > prior.run_number) latest.set(run.workflow_id, run);
+  }
+  return [...latest.values()].filter((run) => run.conclusion === "failure").length;
 }
 
 async function snapshot(repo, previous) {
@@ -31,7 +41,7 @@ async function snapshot(repo, previous) {
   const summary = row(data, {
     kind: "repository", state: data.archived ? "archived" : "active", branch,
     issues: open.data.length - pulls, pull_requests: pulls, runs: runs.data.workflow_runs.length,
-    failures: runs.data.workflow_runs.filter((run) => run.conclusion === "failure").length,
+    failed_workflows: failedWorkflows(runs.data.workflow_runs),
     more_open: open.more, more_runs: runs.more,
   });
   // The repository owns the branch name. Never copy contributor titles, run names or fork branch names.
@@ -71,12 +81,14 @@ export async function collect(project, names, base, token, due = false) {
     const response = await fetch(url, { headers, redirect: "error" });
     if (!response.ok) throw new Error("Cannot check Frosty on this Host.");
     const { agent, definition } = await response.json();
-    if (!agent.enabled) return;
+    if (!agent.enabled) {
+      console.log("Skipping repository watches because Frosty is disabled.");
+      return;
+    }
     const grant = definition.tools.stageflow;
     if (!["read_table", "write_table"].every((tool) =>
-      (grant?.groups.includes("tables") || grant?.tools.includes(tool)) &&
-      !definition.approvals.ask_first.includes("stageflow." + tool))) {
-      throw new Error("Running a watch needs unattended table reads and writes.");
+      grant?.groups.includes("tables") || grant?.tools.includes(tool))) {
+      throw new Error("Frosty needs both table tools to manage watches.");
     }
   }
   try {
