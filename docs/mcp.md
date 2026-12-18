@@ -215,7 +215,7 @@ There is **no** mandatory `boot` catalog root from Host cwd. Cold Host with an e
 
 ## Tools
 
-The Host exposes **60** MCP tools. The previous 124 per-endpoint names are removed with no aliases. Merged tools pick behavior with flat fields:
+The Host exposes **66** MCP tools. The previous 124 per-endpoint names are removed with no aliases. Merged tools pick behavior with flat fields:
 
 ### Toolsets {#toolsets}
 
@@ -232,9 +232,10 @@ Each tool belongs to one **toolset**. A client that connects to `/mcp` with no `
 | `triggers` | Trigger CRUD, fire, and `publish_channel` |
 | `connections` | Host send channels |
 | `memories` | Host memories and cards |
+| `tables` | [Read and patch project tables](#table-tools) |
 | `artifacts` | Publish, read and delete artifacts. Off unless the URL asks for it, same as `functions` and `memories` |
 
-**Parse rules.** `toolsets` is comma-separated; names are trimmed and lowercased; duplicates collapse. An empty or missing value means core only. `all` anywhere selects every toolset (all 64 tools). Repeated `toolsets` parameters merge. Any unknown name fails the whole request with HTTP **400** and a JSON-RPC error body `{ "jsonrpc": "2.0", "error": { "code": -32000, "message": "…" }, "id": null }` listing valid names (`core`, the table above, and `all`).
+**Parse rules.** `toolsets` is comma-separated; names are trimmed and lowercased; duplicates collapse. An empty or missing value means core only. `all` anywhere selects every toolset (all 66 tools). Repeated `toolsets` parameters merge. Any unknown name fails the whole request with HTTP **400** and a JSON-RPC error body `{ "jsonrpc": "2.0", "error": { "code": -32000, "message": "…" }, "id": null }` listing valid names (`core`, the table above, and `all`).
 
 **Session binding.** The selection is fixed when a **stateful** session starts at `initialize`. Later requests on that session ignore their query string — sending `?toolsets=all` on a follow-up `tools/list` or `tools/call` does **not** upgrade a core-only session. Open a **new** session (new `initialize` against a URL that includes the toolsets you need), or use the reconnect URL from `get_started`. In **stateless** mode (`sf mcp --mcp-stateless`), each request is parsed again. Toolsets are not permissions: they only change what the external MCP endpoint registers for that session. The toolkit recorder, agent grants, Guide, and eval gates still see the full registry.
 
@@ -358,6 +359,28 @@ Compose with `wait_run`: when `waiting_kind` is `feedback_loop_decision`, call `
 | `get_memory` | list or `id` |
 | `save_memory` | `mode: create` \| `update`; `card: true` replaces one card |
 | `delete_memory_card` | Destructive |
+
+### Table tools {#table-tools}
+
+Connect with `?toolsets=tables`. Direct MCP calls use the default agent project or an explicit catalog `project_root`. Agents use their session project. Grant the `tables` group for both operations, or grant `read_table` alone for reporting.
+
+**`write_table`** creates or extends a table and upserts keyed rows in one transaction. Supply `columns`, `rows` or both. Fields are optional and typed as `string`, `number` or `boolean`. The result gives `inserted` and `updated` counts. A conflicting declaration, unknown field or wrong type rolls back the call.
+
+```json
+{
+  "table": "findings",
+  "columns": {"status": "string", "evidence": "string"},
+  "rows": [{"key": "demo/alpha#flaky-test", "set": {"evidence": "log 17"}, "on_insert": {"status": "open"}}]
+}
+```
+
+Use `set` for fields to change and `on_insert` for defaults. If the operator later sets the status to deferred, repeating the import with fresh evidence preserves that decision. On a new row, `set` wins over defaults. When two calls change the same field, the last committed value wins.
+
+Split imports into batches of up to 200 rows and 1 MiB of JSON for `columns` and `rows` together. A table can have 128 columns. Names and row keys can each use 512 UTF-8 bytes. The merged values of a row and the filter object can each use 32 KiB of JSON. Put large evidence in an artifact and store its reference in the table.
+
+**`read_table`** with `{}` lists table names. With `{"table":"findings","where":{"status":"deferred"}}` it returns the columns and matching rows as `{key, values}` in key order. Use the UTC timestamp `read_at` to date a report. Omit `where` for all rows. Every filter must match exactly. The default `limit` is 50 (1–200). Each page examines at most 200 candidate rows. **Continue whenever the result includes `next_key`, even if `rows` is empty.** Send it as `after` with the same query. Table listings use the same pagination.
+
+Pilot data lives under `$STAGEFLOW_HOME/tables/` in a SQLite file per owner and canonical project path. Moving the project changes its storage key. Use replaceable data. See [Data directory](data-directory.md#layout) for backup exclusions and what happens when you remove or reuse a project.
 
 ### Artifact tools {#artifact-tools}
 

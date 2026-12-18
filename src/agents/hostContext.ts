@@ -149,6 +149,7 @@ export async function createAgentHostContext(options: {
     | "channels"
     | "memories"
     | "evalRunManager"
+    | "tables"
     | "functionService"
     | "functionInvoker"
     | "artifacts"

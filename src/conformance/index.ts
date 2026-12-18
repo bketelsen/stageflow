@@ -20,6 +20,7 @@ export { defineRunEventStoreConformance, type RunEventStoreFixture } from "./run
 export { defineRunQueueConformance } from "./runQueueConformance.js";
 export { defineRunStoreConformance, type RunStoreFixture } from "./runStoreConformance.js";
 export { defineSecretSourceConformance, type SecretSourceFixture } from "./secretSourceConformance.js";
+export { defineTableStoreConformance } from "./tableStoreConformance.js";
 export { defineTimerStoreConformance } from "./timerStoreConformance.js";
 export {
   defineWorkspaceSnapshotsConformance,

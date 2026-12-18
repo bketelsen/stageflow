@@ -17,6 +17,9 @@ import {
 import type Database from "better-sqlite3";
 import { createFunctionInvoker } from "../functions/invoke.js";
 import { bindHostFunctionRuntime, createHostFunctionRuntime } from "../functions/hostExecutor.js";
+import { MemoryTableStore } from "../tables/memoryStore.js";
+import type { TableStore } from "../tables/storePort.js";
+import { SqliteTableStore } from "../tables/sqliteStore.js";
 import { FunctionService } from "../functions/service.js";
 import { createRunStoreWithConnection, sqliteConnectionFromStore, type RunStoreKind } from "../runstore/createStore.js";
 import type { RunTerminalHook } from "../runstore/port.js";
@@ -183,6 +186,7 @@ export type StageflowHostOptions = {
   cwd?: string;
   agentDir?: string;
   rootDir?: string;
+  tableStore?: TableStore;
   store?: RunStore;
   storeKind?: RunStoreKind;
   /** The next engine's event log. Default: the one the run store keeps beside its rows (SQLite). */
@@ -289,6 +293,7 @@ export type StageflowHostBootstrap = {
   memories?: MemoryHost;
   /** Shared agent store, chat controller, and conversation backend for HTTP/MCP. */
   agentHost?: AgentHostContext;
+  tables?: TableStore;
   /** Shared function catalog for HTTP and MCP. */
   functionService?: import("../functions/service.js").FunctionService;
   /** Shared function executor for HTTP and MCP. */
@@ -698,6 +703,7 @@ export async function bootstrapStageflowHost(
   const stageBrowser = options.browser ?? consoleStageBrowserSupport(storedBrowserOwners(store, hostOwner));
   const functionRuntime = createHostFunctionRuntime();
   bindHostFunctionRuntime(rawStore.functions, functionRuntime);
+  const tables = options.tableStore ?? (options.store || !sqliteConnection ? new MemoryTableStore() : new SqliteTableStore(ctx.globalHome));
   const functionService = new FunctionService({ store: rawStore.functions });
   const functionInvoker = createFunctionInvoker({ store: rawStore.functions, service: functionService, hostRuntime: functionRuntime });
   const artifacts = createArtifactHostServices({ functions: functionInvoker });
@@ -1033,6 +1039,7 @@ export async function bootstrapStageflowHost(
             evalRunManager,
             ...(providerAuthContext ? { providerAuthContext } : {}),
             ...(providerBoot !== undefined ? { providerBoot } : {}),
+            tables,
             ...(functionService ? { functionService } : {}),
             ...(functionInvoker ? { functionInvoker } : {}),
             cardRate,
@@ -1093,6 +1100,7 @@ export async function bootstrapStageflowHost(
             agentConversationBackend: agentHost.backend,
           }
         : {}),
+      tables,
       ...(functionService ? { functionService } : {}),
       ...(functionInvoker ? { functionInvoker } : {}),
       ...(providerBoot !== undefined ? { providerBoot } : {}),
@@ -1165,6 +1173,7 @@ export async function bootstrapStageflowHost(
     storeFilesystem,
     workspaceCatalog,
     ...(agentHost ? { agentHost } : {}),
+    tables,
     ...(functionService ? { functionService } : {}),
     ...(functionInvoker ? { functionInvoker } : {}),
     ...(consumerIdentity ? { consumerIdentity } : {}),

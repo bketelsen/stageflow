@@ -91,6 +91,7 @@ describe("TOOL_META toolsets", () => {
       toolsInToolset("functions"),
       toolsInToolset("triggers"),
       toolsInToolset("connections"),
+      toolsInToolset("tables"),
       toolsInToolset("memories"),
       toolsInToolset("artifacts"),
     ));

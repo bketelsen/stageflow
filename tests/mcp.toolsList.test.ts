@@ -13,10 +13,10 @@ import { FIXTURES_ROOT } from "./helpers/fixturePaths.js";
 import { MCP_TOOLSETS_ALL_QUERY, mcpUrl } from "./helpers/mcpCall.js";
 
 /**
- * Measured 2026-12-13 after publish_channel: 48,785 bytes for 64 tools. Cap 49,000 (about 215 bytes of headroom).
+ * Measured with Tables: 50,446 bytes for 66 tools. Cap 50,650.
  * Core payload still fits 18,200; that cap was not raised.
  */
-const TOOLS_LIST_MAX_BYTES = 49_000;
+const TOOLS_LIST_MAX_BYTES = 50_650;
 
 /** Measured 2026-11-14 after Plan 3 core toolsets: 17,918 bytes for 17 tools (≤ 20,269 = 20% of 101,347 baseline). */
 const CORE_TOOLS_LIST_MAX_BYTES = 18_200;
@@ -66,6 +66,8 @@ const APPENDIX_TOOL_NAMES = [
   "save_connection",
   "test_connection",
   "remove_connection",
+  "read_table",
+  "write_table",
   "get_memory",
   "save_memory",
   "delete_memory_card",
@@ -171,10 +173,10 @@ describe("MCP tools/list", () => {
     expect(coreTools).toHaveLength(18);
   });
 
-  it("lists exactly the 64 Appendix tools", () => {
+  it("lists exactly the 66 Appendix tools", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([...APPENDIX_TOOL_NAMES].sort());
     expect(tools.map((tool) => tool.name).sort()).toEqual(Object.keys(TOOL_META).sort());
-    expect(tools).toHaveLength(64);
+    expect(tools).toHaveLength(66);
   });
 
   it("labels every tool with annotations that match its risk", () => {

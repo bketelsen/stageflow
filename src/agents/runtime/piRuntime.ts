@@ -10,7 +10,7 @@ import {
 import { Type } from "typebox";
 import { createHostModelAccess } from "../../models/localModelAccess.js";
 import type { ModelAccess } from "../../models/modelAccess.js";
-import { getRequestOwner } from "../../owner/context.js";
+import { getRequestOwner, runWithOwner } from "../../owner/context.js";
 import { OwnerScopeError, type OwnerScope } from "../../owner/ownerScope.js";
 import { collectMcpExtensionToolNames } from "../../agent/piAdapter.js";
 import { prepareProviderForSession } from "../../agent/piSessionAssembly.js";
@@ -537,17 +537,28 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
     await prepareExecutionLaunch(definition, projectRoot, options.sandbox);
     const mcpServers = Object.keys(definition.tools.mcp);
     const subAgents = [...definition.sub_agents];
+    const surfaceOwner = sessionOwner(options.owner);
     const grantedSf = new Set(grantedStageflowTools(definition.tools.stageflow));
     const stageflowTools = (options.toolkit?.() ?? [])
       .filter((tool) => grantedSf.has(tool.name) && tool.name !== "save_artifact" && !isOperatorOnlyTool(tool.name))
       .map((tool) => {
+        if (tool.toolset === "tables") {
+          return {
+            ...tool,
+            async run(args, ctx) {
+              if (args.project_root !== undefined && args.project_root !== projectRoot) {
+                return { ok: false, text: "Tables are scoped to the current project. Omit project_root." };
+              }
+              return runWithOwner(surfaceOwner, () => tool.run({ ...args, project_root: projectRoot }, ctx));
+            },
+          } satisfies ToolkitTool;
+        }
         if (tool.name === "delete_artifact") return bindAgentArtifactDelete(tool, definition.id, projectRoot);
         if (tool.name === "refresh_artifact") return bindAgentArtifactRefresh(tool, definition.id, projectRoot);
         if (tool.name === "get_artifact") return bindAgentArtifactRead(tool, projectRoot, input.anonymousPublicTools ? input.sessionId : undefined);
         return tool;
       });
     const budget = new TurnBudget();
-    const surfaceOwner = sessionOwner(options.owner);
     const surface: Surface = {
       key: surfaceKey("agent", input.sessionId),
       id: input.sessionId,

@@ -16,7 +16,8 @@
     "src/runstore/paths.ts",
     "src/runstore/restore.ts",
     "src/runtime/runManager.ts",
-    "src/server/bootstrap.ts"
+    "src/server/bootstrap.ts",
+    "src/tables/sqliteStore.ts"
   ],
   "child_process": [
     "src/browser/browserTeardown.ts",
@@ -260,6 +261,7 @@
     "src/server/evalRoutes.ts",
     "src/server/hostLock.ts",
     "src/server/http.ts",
+    "src/tables/sqliteStore.ts",
     "src/telemetry/consent.ts",
     "src/toolExecutor/container.ts",
     "src/toolExecutor/local.ts",

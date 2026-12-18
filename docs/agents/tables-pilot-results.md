@@ -1,0 +1,35 @@
+# Tables pilot results
+
+**18 December 2026 · Stageflow 0.73.39 · base 345b9437**
+
+The [Tables pilot](tables-pilot.md) passed the three-turn live trial. Frosty maintained two findings across a Host restart and a new chat. The operator supplied the log references and one deferral decision. No per-call approvals or follow-up instructions were needed in the final run.
+
+## What Frosty saved
+
+| Report version | Change confirmed in the table and the Markdown artifact |
+|---|---|
+| 1 | Created `findings` with `evidence` and `status`. Alpha and Beta were open with logs 17 and 23. |
+| 2 | Added `reason` and `revisit`. Deferred Alpha until the next release while waiting for the new runner. Beta stayed open. |
+| 3 | After restarting the Host, a fresh chat appended logs 42 and 51 to the same two keys. The write changed only `evidence`. Alpha’s status, reason and reminder were unchanged. |
+
+The guest ran `halogen-qwen3.8-flash-next`, the ID advertised by the local server. We used [the Frosty fixture](../../tests/fixtures/agents/frosty.agent.yaml) with that model selected and the three prompts from the plan. The first read found no table. Frosty discovered the empty project, created the table and continued. We compared the stored rows, chat session IDs, approval records, successful tool calls and published content after each turn.
+
+## What changed during the trial
+
+- Starting the Host in an unregistered directory let the agent write records but prevented publication. The plan now starts from a Git project and explicitly registers it with the Host.
+- An early run invented a report date and used separate status and disposition columns. Reads now return the Host’s UTC `read_at` timestamp. Frosty uses it for the report date and tracks disposition in `status`.
+- A retry published several versions in one turn. Frosty’s instructions now explain when the update is complete. The final run published once per request. This is agent guidance, with no runtime limit on publications.
+
+## Offline checks
+
+Two disposable Debian 13 Incus VMs shared a clean snapshot. The offline checks ran with loopback only. The live guest used a separate project and fresh Stageflow and Pi directories. Neither VM mounted the developer’s home. The repository MCP examples stayed in the source checkout.
+
+TypeScript checking, the CLI and console builds, and 266 focused tests across 25 files passed. The scripted Pi test exercised the actual tool gate and artifact publisher. It verified that an ungranted local echo server and a test skill stayed out of Frosty’s session. The separate adapter test loaded the explicitly attached echo tool.
+
+These were synthetic examples. The pilot database is outside Stageflow’s current backup and restore coverage. Use replaceable data.
+
+## Review follow-up
+
+A fresh Incus VM passed typecheck, both builds and 313 focused tests across 28 files with only loopback available. SQLite and memory ran the same table contract tests. A separate SQLite check put a single match at the end of 10,000 small rows and requested one matching row. Following the cursor through 49 empty pages returned the match on page 50. The slowest page took about 1.6 ms in that run. This measures a small-row example, with no concurrent writers.
+
+After reconnecting the guest, we repeated the Qwen trial with a new Pi home and project. Frosty recovered from the first missing-table response by creating the table. It chose keys ending in `#flaky-tests` and reused them in the new session after the restart. The final write patched only `evidence` for both rows. Report 3 showed Alpha deferred until the next release for the new runner and Beta open. The three turns required no approvals.

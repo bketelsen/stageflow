@@ -19,6 +19,7 @@ Two package entries carry them. To start a Host on your implementations, see [Em
 | `BlobStore` | `MemoryBlobStore` | `parseBlobKey`, `parseObjectKey`, `blobKeySegments`, `pageKeys`, `readBlobBytes`, `BlobStoreError` |
 | `RunEventStore` | `MemoryRunEventStore`, `createMemoryRunEventStore` (pass `{ runs: memoryRunStore }` so it knows the runs a `MemoryRunStore` holds; otherwise call `registerRun`) | `RunEvent`, `NewRunEvent`, `StoredRunEvent`, `runEventSchema`, `validateNewEvents`, `checkAppendRules`, `RunEventStoreError` |
 | `RevisionStore` | `MemoryRevisionStore` (takes a lookup for agent revisions, since it holds no agents) | `PipelineRevision`, `RevisionSources`, `ChannelTarget`, `ChannelRecord`, `ChannelRevision`, `LATEST_CHANNEL`, `assertSettableChannel`, `channelTargetKey`, `CatalogChannelError` |
+| `TableStore` | `MemoryTableStore` | `TableColumns`, `TableFields`, `TableRead`, `TableWrite`, `TableResult`, `TableError` |
 | `TimerStore` | `MemoryTimerStore` | `TimerRecord`, `ClaimedTimer`, `TIMER_KINDS` |
 | `InboundEventStore` | `MemoryInboundEventStore` | `InboundClaim`, `InboundResult`, `inboundResultReleasesClaim` |
 | `RunQueue` | `LocalRunQueue` | `QueueEntry`, `ClaimedEntry`, `ReleaseOutcome` |
@@ -154,6 +155,7 @@ Suites whose implementation holds resources take a fixture with an optional `dis
 | `defineRunQueueConformance` | `RunQueue`, given the clock (`now`) leases are measured on |
 | `defineRunStoreConformance` | `RunStoreFixture`: the store plus an optional `dispose`. Covers runs, stages and attempts, gates, lists, the run projection, feedback loops, fork generations, triggers, delete and retention, and [owner scope](#owner-scope) on every call that takes a run id. Not the eval rows (`defineEvalStoreConformance`), the artifact index methods or `snapshotInto` |
 | `defineSecretSourceConformance` | `SecretSourceFixture` |
+| `defineTableStoreConformance` | `TableStore` with a fixture returning `{ store, project, other }` for two distinct project roots. See [Table tools](mcp.md#table-tools) for atomic patches and pagination. The memory store uses the supplied roots literally. The local SQLite adapter resolves symlinks. |
 | `defineTimerStoreConformance` | `TimerStore` |
 | `defineWorkspaceSnapshotsConformance` | `WorkspaceSnapshots`, given a scratch folder; a third argument says what the implementation keeps (`copiesContent`, `discardInvalidatesRestore`, `keepsModes`) |
 

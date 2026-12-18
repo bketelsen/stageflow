@@ -35,7 +35,7 @@ describe("anonymous public tools", () => {
   it("saves public_tools with identity-only tools and withholds them from visitors", async () => {
     const parsed = parseAgentDefinition(agentInput("x", {
       web_chat: { enabled: true, access: "public", public_tools: true },
-      tools: { builtin: ["shell"], stageflow: { groups: ["pipelines.author"], tools: ["agent_chat", "get_run"] } },
+      tools: { builtin: ["shell"], stageflow: { groups: ["pipelines.author", "tables"], tools: ["agent_chat", "get_run"] } },
     }));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) throw new Error("expected valid");
@@ -46,7 +46,7 @@ describe("anonymous public tools", () => {
     expect(stripped.tools.stageflow.groups).toEqual([]);
     expect(stripped.tools.stageflow.tools).toEqual(expect.arrayContaining(["get_run", "read_pipeline"]));
     expect(stripped.tools.stageflow.tools).not.toEqual(expect.arrayContaining(["agent_chat"]));
-    expect(stripped.tools.stageflow.tools.some((tool) => ["agent_chat", "write_stage", "write_pipeline", "import_task"].includes(tool))).toBe(false);
+    expect(stripped.tools.stageflow.tools.some((tool) => ["agent_chat", "write_stage", "write_pipeline", "import_task", "read_table", "write_table"].includes(tool))).toBe(false);
   });
 
   it("warns, naming the tools, instead of refusing the save", async () => {

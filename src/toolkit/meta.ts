@@ -25,6 +25,7 @@ export type ToolGroupId =
   | "pipelines.author"
   | "connections"
   | "connections.cleanup"
+  | "tables"
   | "memories"
   | "memories.cleanup"
   | "functions.read"
@@ -53,6 +54,7 @@ export type ToolsetId =
   | "functions"
   | "triggers"
   | "connections"
+  | "tables"
   | "memories"
   | "artifacts";
 
@@ -71,6 +73,7 @@ export const TOOLSETS: readonly Toolset[] = [
   { id: "functions", title: "Functions", summary: "Author, test and delete reusable JavaScript functions." },
   { id: "triggers", title: "Triggers", summary: "List, configure and fire triggers." },
   { id: "connections", title: "Connections", summary: "Manage send channels and test recipients." },
+  { id: "tables", title: "Tables", summary: "Read and update project tables." },
   { id: "memories", title: "Memories", summary: "Manage host memories and their cards." },
   { id: "artifacts", title: "Artifacts", summary: "Publish, read, refresh and delete artifacts." },
 ];
@@ -90,6 +93,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   { id: "pipelines.author", title: "Author pipelines and tasks", summary: "Read, create and edit pipelines, stages and tasks directly on disk." },
   { id: "connections", title: "Connections", summary: "List, create, test and update host connections. Secret values are stored and never returned." },
   { id: "connections.cleanup", title: "Remove connections", summary: "Remove a connection and its stored secrets. Destructive." },
+  { id: "tables", title: "Tables", summary: "Read and update project tables." },
   { id: "memories", title: "Memories", summary: "List, create and edit host memories and their cards." },
   { id: "memories.cleanup", title: "Delete memory cards", summary: "Delete one card from a host memory. Destructive." },
   { id: "evals.read", title: "Read evals", summary: "List evals, runs and results; validate and compare. Free." },
@@ -174,6 +178,8 @@ export const TOOL_META: Readonly<Record<string, ToolMeta>> = {
   test_connection: t("connections", "external", "connections"),
   remove_connection: t("connections.cleanup", "destructive", "connections"),
 
+  read_table: t("tables", "read", "tables"),
+  write_table: t("tables", "write", "tables"),
   get_memory: t("memories", "read", "memories"),
   save_memory: t("memories", "write", "memories"),
   delete_memory_card: t("memories.cleanup", "destructive", "memories"),

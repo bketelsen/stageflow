@@ -24,6 +24,7 @@ import type { AllowedHosts } from "../server/allowedHosts.js";
 import type { ControlTokens } from "../server/controlToken.js";
 import { DEFAULT_PORT } from "../server/createHttpHost.js";
 import { startUiServer, type UiServerHandle } from "../server/http.js";
+import type { TableStore } from "../tables/storePort.js";
 import type { TimerStore } from "../timers/timerStore.js";
 
 export type { OwnerResolveInput, OwnerResolver } from "../owner/resolve.js";
@@ -36,6 +37,8 @@ export type HostStores = {
   runEvents?: RunEventStore;
   /** Pipeline and agent revisions runs pin, and channels. Default: the run store's `revisions`. */
   revisions?: RevisionStore;
+  /** Project tables, independent of the run store. */
+  tables?: TableStore;
   /** Durable timers: schedule triggers, GitHub polls, agent schedules. Default: SQLite, or memory with an injected run store. */
   timers?: TimerStore;
   /** Webhook and agent delivery dedupe. Default: SQLite, or memory with an injected run store. */
@@ -131,6 +134,7 @@ export async function createHost(options: CreateHostOptions = {}): Promise<Stage
       ...(stores.run !== undefined ? { store: stores.run } : {}),
       ...(stores.runEvents !== undefined ? { runEvents: stores.runEvents } : {}),
       ...(stores.revisions !== undefined ? { revisions: stores.revisions } : {}),
+      ...(stores.tables !== undefined ? { tableStore: stores.tables } : {}),
       ...(stores.timers !== undefined ? { timerStore: stores.timers } : {}),
       ...(stores.inboundEvents !== undefined ? { inboundEvents: stores.inboundEvents } : {}),
       ...(options.modelAccess !== undefined ? { modelAccess: options.modelAccess } : {}),
