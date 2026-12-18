@@ -745,6 +745,7 @@ async function applyDirect(
       outPath: path.join(updateDir(home, updateId), "backup.tar.gz"),
       noCredentials: true,
       noArtifacts: true,
+      noTables: true,
       includeMigratedDatabases: true,
       ...(options.now ? { now: options.now } : {}),
     }));

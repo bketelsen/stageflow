@@ -49,7 +49,7 @@ function plant(home: string): void {
     "agent/models.json",
   ]) put(home, file, `${file} ${CANARY}`);
   for (const file of [
-    "tables/example.db", "eval-engine/x/package.json", "eval-runs/e1/out.json", "repos/h/o/r.git/HEAD", "worktrees/r1/file", "cache/jiti/a", "tmp/t", "backups/old.tar.gz", "restore-pending/m",
+    "tables/example.db", "tables/example.db.pre-restore-old", "eval-engine/x/package.json", "eval-runs/e1/out.json", "repos/h/o/r.git/HEAD", "worktrees/r1/file", "cache/jiti/a", "tmp/t", "backups/old.tar.gz", "restore-pending/m",
     "workshop/autosave/a.json", "host.lock", "host-id", "service.log", "agent/mcp-cache.json", "unknown-new-thing/file",
   ]) put(home, file);
   writeFileSync(path.join(home, "host-id"), "home-abc123\n");
@@ -101,7 +101,8 @@ describe("buildArchive", () => {
     const leftOut = new Map(manifest.left_out.map((item) => [item.path, item.reason]));
     for (const secret of ["agent/", "secrets/", "channel-secrets.json", "identity-secrets.json"]) expect(leftOut.get(secret), secret).toMatch(/secrets are included only on request/);
     expect(leftOut.get("unknown-new-thing/")).toBe("not in the archive inventory");
-    expect(leftOut.get("tables/")).toMatch(/pilot project tables/);
+    expect(JSON.stringify(manifest)).not.toContain("pre-restore-old");
+    expect(leftOut.get("tables/example.db")).toMatch(/not a project table database/);
     expect(leftOut.has("eval-engine/")).toBe(true);
     expect(statSync(result.path).mode & 0o777).toBe(0o600);
   });

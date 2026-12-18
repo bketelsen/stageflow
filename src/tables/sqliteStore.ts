@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
 import type { OwnerScope } from "../owner/ownerScope.js";
 import { pageSize, prepareWrite, readColumns, readRows, tableNames, TABLE_PAGE_SIZE } from "./rules.js";
@@ -56,6 +57,30 @@ function patch(db: Database.Database, input: TableWrite) {
   const save = db.prepare("INSERT INTO records VALUES (?, ?, ?) ON CONFLICT(name, key) DO UPDATE SET data = excluded.data");
   for (const [key, values] of updates) save.run(table, key, JSON.stringify(values));
   return counts;
+}
+
+// quick_check scans the whole snapshot. Keep that work off the Host event loop.
+export function verifyTableDatabase(file: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("../runstore/sqlite/verifyTable.mjs", import.meta.url), {
+      workerData: file, execArgv: [],
+    });
+    worker.once("error", reject);
+    worker.once("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new TableError("Table database verification failed."));
+    });
+  });
+}
+
+export async function snapshotTableDatabase(source: string, dest: string): Promise<void> {
+  const db = new Database(source, { readonly: true, fileMustExist: true });
+  try {
+    await db.backup(dest);
+  } finally {
+    db.close();
+  }
+  await verifyTableDatabase(dest);
 }
 
 export class SqliteTableStore implements TableStore {

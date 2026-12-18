@@ -25,8 +25,8 @@ function backupCall<A>(run: () => Promise<A>): Promise<A> {
 export const BACKUP_USAGE = `Usage:
   sf backup [--out <file>] [--db-only] [--no-credentials] [--no-artifacts] [--include-a2a-artifacts] [--json]
 
-Creates a consistent snapshot of the Stageflow store. Default archives include
-provider credentials (mode 0600) and must be treated as secrets.
+Snapshots the Stageflow store and local project tables. --db-only saves only state.db.
+Treat backups as private. --no-credentials omits provider credentials and keeps table rows.
 Default --out is under $STAGEFLOW_HOME/backups/.`;
 
 export type BackupCommandIo = {

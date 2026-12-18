@@ -679,7 +679,7 @@ Output is UTF-8 JSON (not a `.tgz`). Does not take `--json`.
 
 ## `sf backup`
 
-Consistent live snapshot of the durable store (`VACUUM INTO`), written under `$STAGEFLOW_HOME/backups/` by default. Default archives include provider credentials (mode `0600`) and must be treated as secrets. See [Docker and self-hosting](docker.md).
+Snapshots the durable store and [local project tables](data-directory.md#back-up-archive-or-export) under `$STAGEFLOW_HOME/backups/` by default. Each SQLite file gets its own consistent snapshot. Table data remains in the backup with `--no-credentials` and `--no-artifacts`. Default archives include provider credentials (mode `0600`) and must be treated as secrets. See [Docker and self-hosting](docker.md).
 
 ```bash
 sf backup [--out <file>] [--db-only] [--no-credentials] [--no-artifacts] [--include-a2a-artifacts] [--json]
@@ -688,7 +688,7 @@ sf backup [--out <file>] [--db-only] [--no-credentials] [--no-artifacts] [--incl
 | Flag | Description |
 |------|-------------|
 | `--out` | Destination path (refuses `$STAGEFLOW_HOME/worktrees/` and `runs/`) |
-| `--db-only` | Bare DB snapshot instead of tar.gz |
+| `--db-only` | Bare `state.db` snapshot. Omits project tables. |
 | `--no-credentials` | Omit `agent/auth.json` |
 | `--no-artifacts` | Omit published artifact bytes under `artifacts/` (default includes them) |
 | `--include-a2a-artifacts` | Include A2A artifact bytes |
@@ -713,6 +713,8 @@ sf archive [--out <file>] [--include-secrets] [--include-a2a-artifacts] [--json]
 
 Secrets are left out by default, with one exception: `agent/models.json` (model routing and provider pins) is copied without any key, token, secret, password or authorization field and without request `headers`, and the manifest marks it `"note": "keys and headers removed"`; a copy that cannot be read as JSON is left out with the reason. `--include-secrets` copies it as it is. The first member is a small `.stageflow-archive` marker (format and Stageflow version) and the last is `manifest.json`. The manifest lists every file with its size and SHA-256, and every path left out with the reason (disposable, a secret, or not in the inventory). Run files exclude agent directories, credentials, `node_modules` and `.git`. The archive is written with mode `0600` and opens with a standard `tar -xzf`. It needs free space for the data it copies and stops early when there is not enough.
 
+Archives include local project tables even without `--include-secrets`. Table rows can contain sensitive data.
+
 [`sf restore`](#sf-restore) restores an archive as well as a backup.
 
 HTTP: `POST /api/archive` with `{ "include_secrets"?: boolean, "include_a2a_artifacts"?: boolean }` builds one under `backups/` and answers `{ name, bytes, sha256, file_count, left_out_count, contains_secrets, archive_version, stageflow_version, created_at }` (never the path); `GET /api/archive/<name>` streams it. Both require **drive** scope. Only one archive is built at a time (`409 archive_in_progress`); `507 archive_insufficient_space` when the disk is too full.
@@ -733,6 +735,8 @@ sf restore <file> [--force] [--json]
 With `--json` a failure prints one object `{ "ok": false, "error": "<message>", "code": "<code>" }` on stdout and exits non-zero, like the other `--json` verbs.
 
 HTTP: `POST /api/restore` with `{ "backup": "<name>" }` (drive) → `202` then drain; boot applies before opening the store.
+
+Both formats restore matching local table databases in full, including their schemas. Existing databases absent from the backup stay in place. Reopen the project under the same owner and canonical path. See [table recovery](data-directory.md#back-up-archive-or-export).
 
 A backup that contains published artifact bytes is staged beside the data directory and checked before it replaces `artifacts/`. The database is copied first. The previous `artifacts/` tree is then renamed aside, the staged tree is renamed into place, and the aside copy is deleted. If that swap fails, or if taking the store lock fails, the staged `.artifacts-incoming-<stamp>` directory is removed and the previous tree and the previous `state.db` are put back. Restore then reports `restore_failed` or `restore_store_busy`. A backup with no artifact bytes (`--no-artifacts`, `--db-only`, or an older archive) leaves the current `artifacts/` tree in place. `sf restore --json` then includes `warnings: [{ "code": "artifacts_not_in_backup", "message": "..." }]`, and the same integrity check lists rows whose content is missing. A directory member, or any member that cannot be written as a file because the name already exists, is `restore_bad_member`. A device, FIFO, character, or block member is `restore_unsafe_member`. This path reads the whole decompressed tar into memory (the same `readFileSync` pattern as before). The practical limit is 1.5 GiB of decompressed member bytes; past that, restore fails with `restore_failed` and does not load the archive.
 

@@ -1,3 +1,5 @@
+import { isTableDatabase } from "../tables/rules.js";
+
 /**
  * What an archive holds, as one table. It mirrors the layout table in docs/data-directory.md; a test fails when a path
  * documented there has no rule here. A top-level entry of the data directory that no rule names is left out (and said so in
@@ -47,7 +49,7 @@ export const ARCHIVE_RULES: readonly ArchiveRule[] = [
   { path: "agent/", kind: "secret", reason: "other Host agent files may hold keys, so they follow the secret rule" },
   { path: "secrets/", kind: "secret", reason: "other secret files" },
   { path: "a2a-artifacts/", kind: "copy", reason: "A2A artifact bytes", optIn: "a2a-artifacts" },
-  { path: "tables/", kind: "never", reason: "pilot project tables have no archive or restore support yet" },
+  { path: "tables/", kind: "database", reason: "project table databases" },
   { path: "eval-engine/", kind: "never", reason: "re-installable" },
   { path: "eval-runs/", kind: "never", reason: "work directory of an eval run" },
   { path: "repos/", kind: "never", reason: "re-clonable cache" },
@@ -75,6 +77,7 @@ export function isDeniedRunPath(relativePath: string): boolean {
 
 /** The rule that names `relativePath`: the most specific one (an exact file, or the longest folder prefix). */
 export function ruleFor(relativePath: string): ArchiveRule | undefined {
+  if (relativePath.startsWith("tables/") && relativePath !== "tables/" && !isTableDatabase(relativePath)) return undefined;
   let best: ArchiveRule | undefined;
   for (const rule of ARCHIVE_RULES) {
     const folder = rule.path.endsWith("/");
