@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The [Frosty example](examples/frosty/README.md#read-public-frostyard-activity) imports public Frostyard issue and PR links and recent default-branch Actions results. Collection runs locally without a GitHub token or model call.
 - `sf backup` and `sf archive` include [local project tables](docs/data-directory.md#back-up-archive-or-export). `sf restore` replaces matching databases and keeps unrelated ones. `--db-only` still saves just `state.db`. Update rollback leaves current table rows in place.
 - Agents can [build and revise live table reports](docs/mcp.md#artifact-tools) in chat. The optional `artifacts.reports` grant adds `create_report_function` to create and attach a sandboxed formatter. Publishing, refreshing and scheduling keep their separate grants.
 - With the new `artifacts.schedule` grant, agents can set, move or cancel their own live report refresh from chat. The optional MCP artifacts toolset includes [`schedule_artifact`](docs/mcp.md#artifact-tools).

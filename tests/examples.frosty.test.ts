@@ -493,3 +493,70 @@ it("shares the edited overview without running it on install or copying snapshot
     await close();
   }
 }, 30_000);
+
+it("imports public Frostyard observations per repository without changing decisions or mixing snapshots", async () => {
+  const { collect } = await import("../examples/frosty/github.mjs");
+  const { host, source, target, table, close } = await setup();
+  const github = "https://api.github.com/repos/frostyard/snosi";
+  const url = "https://github.com/frostyard/snosi";
+  const updated_at = "2026-05-04T00:00:00Z";
+  const repo = { full_name: "Frostyard/snosi", private: false, default_branch: "main", html_url: url, updated_at };
+  const issue = { number: 2, title: "untrusted title", state: "open", html_url: url + "/issues/2", updated_at };
+  const pr = { ...issue, number: 3, html_url: url + "/pull/3", pull_request: {} };
+  const run = { id: 5, name: "untrusted run", head_sha: "abc", head_branch: "untrusted branch", conclusion: "failure", html_url: url + "/actions/runs/5", updated_at };
+  const realFetch = globalThis.fetch;
+  let phase = 1;
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (input: string | URL | Request, options?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, options);
+    if (new URL(request.url).origin === new URL(host.url).origin) return realFetch(request);
+    expect(request.method).toBe("GET");
+    expect(request.headers.has("authorization")).toBe(false);
+    expect(request.redirect).toBe("error");
+    requests.push(request.url);
+    if (request.url === github) return Response.json(repo);
+    if (request.url === github + "/issues?state=open&sort=updated&direction=desc&per_page=100") {
+      return phase === 1 ? Response.json([issue, pr], { headers: { link: '<next>; rel="next"' } }) : Response.json([pr]);
+    }
+    expect(request.url).toBe(github + "/actions/runs?per_page=10&branch=main");
+    if (phase === 2) return new Response(null, { status: 503 });
+    return Response.json({ workflow_runs: phase === 1 ? [run] : [] });
+  });
+  const read = async (where: Record<string, string>) => (await table(target, "read_table", { table: "github", where })).rows;
+  try {
+    await table(target, "write_table", {
+      columns: { status: "string" }, rows: [{ key: "frostyard/snosi#2", set: { status: "deferred" } }],
+    });
+    await expect(collect(target, ["../other"], host.url)).rejects.toThrow("short repository names");
+    expect(requests).toHaveLength(0);
+    await collect(target, ["Snosi"], host.url, "local-only");
+    const [{ values: first }] = await read({ kind: "repository" });
+    expect(first).toMatchObject({ repo: "frostyard/snosi", branch: "main", issues: 1, pull_requests: 1, runs: 1, more_open: true, more_runs: false });
+    const imported = await read({ snapshot: first.snapshot });
+    expect(JSON.stringify(imported)).not.toContain("untrusted");
+    expect(imported).toMatchObject([
+      { key: "frostyard/snosi" },
+      { values: { ref: "frostyard/snosi#2", kind: "issue", url: issue.html_url } },
+      { values: { ref: "frostyard/snosi#3", kind: "pull_request", url: pr.html_url } },
+      { values: { ref: "frostyard/snosi/actions/runs/5", branch: "main", kind: "run", state: "failure", sha: "abc" } },
+    ]);
+    phase = 2;
+    await expect(collect(target, ["snosi"], host.url)).rejects.toThrow("503");
+    expect(await read({ snapshot: first.snapshot })).toHaveLength(4);
+    phase = 3;
+    await collect(target, ["snosi"], host.url);
+    const [{ values: last }] = await read({ kind: "repository" });
+    expect(last).toMatchObject({ issues: 0, pull_requests: 1, runs: 0, more_open: false });
+    expect(await read({ snapshot: last.snapshot })).toMatchObject([{ key: "frostyard/snosi" }, { values: { ref: "frostyard/snosi#3" } }]);
+    expect(await read({ state: "open" })).toHaveLength(1);
+    expect(await read({ state: "stale" })).toMatchObject([
+      { values: { url: "", ref: "" } }, { values: { url: "", sha: "", branch: "" } },
+    ]);
+    expect(await read({})).toHaveLength(4);
+    expect((await table(target, "read_table")).rows).toEqual([{ key: "frostyard/snosi#2", values: { status: "deferred" } }]);
+    expect((await table(source, "read_table", { table: undefined })).tables).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+    await close();
+  }
+});

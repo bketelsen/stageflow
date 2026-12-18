@@ -178,3 +178,11 @@ With the Host running and the VM network disconnected we ran `sf backup --no-cre
 We checked the table over MCP after each restart. In each case we then connected Qwen for a fresh conversation. Asked for Alpha's saved disposition, Frosty read the table and answered “deferred”, “log 1”, “waiting for the new runner” and “next release”. Neither lookup wrote data.
 
 The registered project itself stayed at its original path with the same owner. Keep the project files separately. The [backup and restore guide](../data-directory.md#back-up-archive-or-export) explains how paths affect recovery and which files contain private data.
+
+## Read public Frostyard activity
+
+We tried the [operator-run GitHub import](../../examples/frosty/README.md#read-public-frostyard-activity) in a disposable Incus VM. Offline tests covered a partial page followed by a smaller snapshot, an upstream failure between reads, project isolation and a deferred finding. We then enabled networking for public GitHub reads and the local Qwen trial.
+
+In the initial trial, before narrowing Actions to the default branch and dropping titles, the three repository snapshots held 20 open issues, two open pull requests and 30 recent Actions runs. Frosty identified eight successes and two cancellations for one repository, cited a cancelled run and called out the partial run history. After we added summary counts to repository rows, a fresh installation answered which repositories had open PRs in two table reads. It linked both PRs in the correct repository and gave the observation times. The findings table stayed empty. A network-disconnected backup contained the table databases for both installations.
+
+This covers on-demand observation. Collection is still an operator command. It grants Frosty no GitHub access and does not start jobs.
