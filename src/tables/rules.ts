@@ -1,4 +1,4 @@
-import { TableError, type TableColumns, type TableFields, type TableRead, type TableResult, type TableWrite } from "./storePort.js";
+import { TableError, TableNotFoundError, type TableColumns, type TableFields, type TableRead, type TableResult, type TableWrite } from "./storePort.js";
 
 export const TABLE_PAGE_SIZE = 200;
 const MAX_ROW_BYTES = 32 * 1024;
@@ -29,7 +29,7 @@ export function tableNames(names: string[], limit: number): TableResult {
 }
 
 export function readColumns(table: string, columns: TableColumns | undefined, where: TableFields = {}): TableColumns {
-  if (!columns) throw new TableError(`Unknown table "${table}". Omit table to list names, or supply columns on the first write to create it.`);
+  if (!columns) throw new TableNotFoundError(`Unknown table "${table}". Omit table to list names, or supply columns on the first write to create it.`);
   if (Buffer.byteLength(JSON.stringify(where)) > MAX_ROW_BYTES) throw new TableError("Filter exceeds 32 KiB.");
   checkFields(columns, where);
   return columns;

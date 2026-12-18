@@ -113,7 +113,7 @@ The Host fills `context` for you. It is a copy, so changing it cannot affect the
 | `log(...)` | Bounded diagnostic logging | same | same |
 | `signal` | `{ aborted }` cancellation flag | same | same |
 
-A [live artifact binding with table input](artifacts.md#project-table-input) can also supply `context.table` to a tool function. It is a copy of one page supplied by the Host for that binding. A direct tool call in chat gets no table. Keep viewer arguments in `context.input`.
+A [live artifact binding with table input](artifacts.md#project-table-input) can also supply `context.table` to a tool function. It is a copy of one page supplied by the Host for that binding. The function cannot select a table or request more rows. The agent must have `read_table` without an approval requirement and the function must declare no network access. A direct tool call in chat gets no table. Keep viewer arguments in `context.input`.
 
 ### Files
 

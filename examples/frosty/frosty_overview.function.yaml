@@ -1,6 +1,7 @@
 id: frosty_overview
 name: Findings overview
 kind: tool
+timeout_ms: 5000
 tool_name: frosty_overview
 tool_description: Format the findings overview during artifact refresh. In chat, use read_table instead.
 input_schema:
@@ -14,9 +15,15 @@ source: |
   export default function execute(context) {
     const page = context.table;
     if (!page) return { message: "Use read_table for findings in chat." };
+    function preview(value) {
+      const text = String(value ?? "—");
+      if (text.length <= 120) return text;
+      const chars = Array.from(text);
+      return chars.length > 120 ? chars.slice(0, 120).join("") + "…" : text;
+    }
     const rows = page.rows.map(({ key, values }) => ({
-      key, status: values.status ?? "unknown", evidence: values.evidence ?? "—",
-      reason: values.reason ?? "—", revisit: values.revisit ?? "—"
+      key, status: values.status ?? "unknown", evidence: preview(values.evidence),
+      reason: preview(values.reason), revisit: preview(values.revisit)
     }));
     const status = context.input.status;
     const visible = rows.filter(row => status === "all" || row.status === status);

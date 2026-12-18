@@ -101,6 +101,12 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
       expect(result.isError, JSON.stringify(result.raw)).toBe(false);
       return result.payload;
     };
+    const fn = path.join(target, "functions", "frosty_overview.function.yaml");
+    const originalFn = await readFile("examples/frosty/frosty_overview.function.yaml", "utf8");
+    await mkdir(path.dirname(fn), { recursive: true });
+    await writeFile(fn, stringify({ ...parse(originalFn), timeout_ms: 100 }));
+    await expect(share("overview", target)).rejects.toThrow("Review the existing frosty_overview");
+    await writeFile(fn, originalFn);
     expect(await share("overview", target)).toContain("overview");
     expect((await refresh()).snapshots[0].value).toMatchObject({ total: 0, heading: "No findings yet" });
     await table(target, "write_table", { rows: [{ key: "private-row-alpha", set: { status: "open" } }] });
@@ -129,6 +135,17 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
       total: 200, open: 199, deferred: 1, asOf: expect.stringContaining("First 200 findings only"),
     });
 
+    await table(target, "write_table", {
+      rows: Array.from({ length: 200 }, (_, i) => ({ key: `repo-${i}`, set: { evidence: "雪".repeat(500) } })),
+    });
+    const large = await refresh();
+    expect(large.errors).toEqual([]);
+    const page = large.snapshots[0].value;
+    expect(page.total).toBeGreaterThan(1);
+    expect(page.total).toBeLessThan(200);
+    expect(page.rows[1].evidence).toBe("雪".repeat(120) + "…");
+    expect(page.asOf).toContain(`First ${page.total} findings only`);
+
     const current = await agent(target);
     const definition = parse(current.yaml);
     definition.tools.stageflow = { groups: ["artifacts.write"] };
@@ -140,7 +157,7 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
     await table(target, "write_table", { rows: [{ key: "private-row-alpha", set: { status: "open" } }] });
     const denied = await refresh();
     expect(denied.errors).toEqual([{ binding_id: "findings", code: "artifact.binding_not_granted" }]);
-    expect(denied.snapshots[0].value).toEqual(partial.snapshots[0].value);
+    expect(denied.snapshots[0].value).toEqual(page);
     await expect(share("install", bundle, target)).rejects.toThrow("already has a findings table");
     expect((await table(source, "read_table")).rows).toEqual(original.rows);
     await appendFile(path.join(bundle, "findings.json"), " ");

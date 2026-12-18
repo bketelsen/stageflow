@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Live artifact bindings can supply a page from a project table to an attached read-only function. The [Frosty overview](examples/frosty/README.md#open-a-live-overview) shows current decisions with a status filter and manual refresh. `reconcileLiveSnapshots` drops snapshots when the bound table changes.
+- Live artifact bindings can supply a page from a project table to an attached read-only function. The [Frosty overview](examples/frosty/README.md#open-a-live-overview) shows current decisions with a status filter and manual refresh. `reconcileLiveSnapshots` drops snapshots when the bound table changes. Table bindings require approval-free reads and functions without network access. Pages fit the function input budget. Stores can signal missing tables with `TableNotFoundError` from `stageflow/kernel`.
 - Project Tables pilot. Agents and MCP clients can use `write_table` to patch keyed records and `read_table` to page through names and matching rows. Local data survives a Host restart. Use replaceable data while backup and restore support is pending. See [Table tools](docs/mcp.md#table-tools).
 - Hosts can pass `stores.tables` to `createHost`. The kernel exports `TableStore`, its types and `MemoryTableStore`. The conformance package exports `defineTableStoreConformance`. Existing `RunStore` implementations need no changes.
 - The [Frosty sharing example](examples/frosty/) exports a schema without transferring rows and installs with public web chat off. The client reports agent fields it ignores.

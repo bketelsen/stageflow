@@ -26,7 +26,7 @@ import {
 } from "./refreshPolicy.js";
 import { createRefreshShare, type RefreshShare, type RefreshShareOptions } from "./refreshShare.js";
 import { TABLE_PAGE_SIZE } from "../tables/rules.js";
-import type { TableStore } from "../tables/storePort.js";
+import { TableNotFoundError, type TableStore } from "../tables/storePort.js";
 import type { OwnerScope } from "../owner/ownerScope.js";
 import type { ArtifactStorePort, LiveArtifactRow } from "./storePort.js";
 import { sqliteArtifactStore } from "../runstore/sqlite/artifactStore.js";
@@ -761,14 +761,20 @@ export async function executeLiveBinding(
       let table;
       if (binding.table !== undefined) {
         if (!deps.tables) return { code: "tables.unavailable" };
-        const page = await deps.tables.read(deps.owner, projectRoot, { table: binding.table, limit: TABLE_PAGE_SIZE });
-        table = { ...page, read_at: deps.now?.() ?? new Date().toISOString() };
+        try {
+          const page = await deps.tables.read(deps.owner, projectRoot, { table: binding.table, limit: TABLE_PAGE_SIZE });
+          if (!("rows" in page)) return { code: "tables.unavailable" };
+          table = { ...page, read_at: deps.now?.() ?? new Date().toISOString() };
+        } catch (error) {
+          return { code: error instanceof TableNotFoundError ? "tables.not_found" : "tables.unavailable" };
+        }
       }
       view = await invoke(projectRoot, {
         functionId: binding.function,
         kind: "tool",
         revision: loaded.revision,
-        input: { kind: "tool", input: binding.args, envelope: null, ...(table ? { table } : {}) },
+        input: { kind: "tool", input: binding.args, envelope: null },
+        ...(table ? { artifactTable: table } : {}),
         historyKind: "artifact",
         grants: checked.grants,
       });

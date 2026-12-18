@@ -68,7 +68,10 @@ async function overview(call) {
       await request("functions", { definition: fn });
     } else {
       const existing = await request("functions/" + fn.id);
-      if (existing.definition?.source !== fn.source) throw new Error("Review the existing frosty_overview function before attaching it.");
+      const expected = { ...fn, capabilities: [], bindings: [] };
+      if (!isDeepStrictEqual(existing.definition, expected)) {
+        throw new Error("Review the existing frosty_overview function before attaching it.");
+      }
     }
     const definition = parse(current.yaml);
     definition.tools ??= {};

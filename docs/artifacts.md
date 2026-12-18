@@ -737,9 +737,13 @@ A project agent with `read_table` can supply a table to an attached read-only to
 { "id": "findings", "function": "frosty_overview", "table": "findings", "args": { "status": "all" } }
 ```
 
-The Host reads the first page in key order from the artifact owner’s project. The function gets `context.table` with `table`, `columns`, `rows`, UTC `read_at` and an optional `next_key`. Rows have `key` and `values`. The page has at most 200 rows and the normal 256 KiB function input limit still applies. If `next_key` is present, label any totals as partial. Viewer filters change `context.input` and leave the bound table fixed.
+The Host reads the first page in key order from the artifact owner’s project. The function gets `context.table` with `table`, `columns`, `rows`, UTC `read_at` and an optional `next_key`. Rows have `key` and `values`. The Host includes up to 200 whole rows that fit the 256 KiB function input limit after counting arguments, table metadata, the cursor and the resolved environment. When rows are omitted, `next_key` is the last included key. If `next_key` is present, label any totals as partial. Viewer filters change `context.input` and leave the bound table fixed.
 
-Stage and session-scoped artifacts cannot request this input. The owning agent needs the read grant at publication and whenever the binding executes. Removing the grant stops fresh reads. Previously published data can remain in saved snapshots. Changing the binding’s table drops the old snapshot.
+Stage and session-scoped artifacts cannot request this input. The owning agent needs the read grant at publication and whenever the binding executes. Refresh has no interactive approval step. If `stageflow.read_table` is in `approvals.ask_first`, use an approved read in chat instead. A function that receives table input cannot declare network access, including GET and HEAD. Either restriction returns `artifact.binding_not_granted`. Removing the grant stops fresh reads. Previously published data can remain in saved snapshots. Changing the binding’s table drops the old snapshot.
+
+A missing table returns `tables.not_found`. Check the name and create the table in the artifact’s project. A missing or inaccessible store returns `tables.unavailable`. If even one row cannot fit, the function reports `input_limit`. The function’s result has a separate 256 KiB limit (`output_limit`).
+
+The standalone `sf artifact refresh` and `sf artifact query` commands use local SQLite in `$STAGEFLOW_HOME`. For [embedded Hosts](embedding-a-host.md) with a custom or in-memory table store, use the Host’s refresh and query endpoints so the reads and snapshots use that Host’s stores.
 
 ### Refresh and snapshots
 

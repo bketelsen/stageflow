@@ -63,3 +63,9 @@ With the guest reconnected, Qwen recorded two findings and deferred Alpha until 
 We then edited the attached function to throw. Refresh reported the error and kept the last good rows and timestamp. Restoring the function produced a fresh snapshot. The overview also refreshed and filtered with the guest network disconnected.
 
 The overview is read-only. Decisions still happen in chat. The example installs the view and function from the checkout separately from the shared folder.
+
+### Overview review follow-up
+
+A fresh Incus VM reproduced `input_limit` with ten rows of 30,000 bytes of UTF-8 log text each. After counting the complete input, the function received eight intact rows with a cursor on the eighth key. A second trial with 200 smaller log excerpts found a separate `output_limit` in the formatted report. The overview now labels partial pages and previews long text while the table retains the full record.
+
+Typecheck and 492 focused tests in 29 files passed offline. Tests verified that an ask-first read or a function declaring GET access prevented the table read, and that a missing table and an unavailable store produced different errors. A changed timeout on an existing unattached function stopped automatic attachment.

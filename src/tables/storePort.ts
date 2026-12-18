@@ -14,6 +14,7 @@ export type TableResult =
   | { table: string; columns: TableColumns; rows: Array<{ key: string; values: TableFields }>; next_key?: string };
 
 export class TableError extends Error {}
+export class TableNotFoundError extends TableError {}
 
 export interface TableStore {
   read(owner: OwnerScope, root: string, input: TableRead): Promise<TableResult>;

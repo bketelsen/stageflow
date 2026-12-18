@@ -32,7 +32,8 @@ import { validateLiveManifest } from "../src/artifacts/manifest.js";
 import { catalogRootsForArtifacts } from "../src/artifacts/projectScope.js";
 import { listArtifacts, readArtifact } from "../src/artifacts/query.js";
 import { deletePublishedArtifact, publishArtifact } from "../src/artifacts/publish.js";
-import { recoverRefreshingArtifacts, scrubSnapshotValue, SNAPSHOT_MAX_DEPTH } from "../src/artifacts/refresh.js";
+import { MemoryTableStore } from "../src/tables/memoryStore.js";
+import { executeLiveBinding, recoverRefreshingArtifacts, scrubSnapshotValue, SNAPSHOT_MAX_DEPTH } from "../src/artifacts/refresh.js";
 import { repairDirtyArtifactSearch } from "../src/artifacts/search.js";
 import { publishSessionArtifact } from "../src/artifacts/sessionPublish.js";
 import { functionFilePath } from "../src/config/loadFunction.js";
@@ -485,6 +486,46 @@ source: |
     expect(failed.status).toBe("stale");
     expect(failed.last_error_code).toBe("exception");
     expect(db.prepare(`SELECT value_json FROM artifact_snapshots WHERE artifact_key = ?`).get(key)).toEqual(stored);
+  });
+
+  it("fits complete UTF-8 rows into the function context and resumes after the last included key", async () => {
+    const { project } = await setup();
+    await writeAgent(project, ["revenue_by_week"]);
+    const file = path.join(project, "agents", "helper.agent.yaml");
+    const agent = (await readFile(file, "utf8")) + "  stageflow: { groups: [tables] }\n";
+    await writeFile(file, agent);
+    const table = "reports";
+    const tables = new MemoryTableStore();
+    const deps = { owner: LOCAL_OWNER, projectRoot: project, tables, functions: services.refresh.functions };
+    const owner = { kind: "agent", agent: "helper" } as const;
+    const binding = { id: "rows", function: "revenue_by_week", table, args: { weeks: 12 } };
+    const run = () => executeLiveBinding(deps, owner, binding, 0, services.catalog);
+    await writeFunction(project, binding.function, toolSource("{}", `
+      const { rows, next_key } = context.table;
+      return { keys: rows.map(row => row.key), next_key, last: rows[rows.length - 1].values.log };
+    `));
+    await expect(run()).resolves.toMatchObject({ code: "tables.not_found" });
+    await expect(executeLiveBinding({ ...deps, tables: undefined }, owner, binding, 0, services.catalog))
+      .resolves.toMatchObject({ code: "tables.unavailable" });
+    const log = "雪".repeat(10_000);
+    const rows = Array.from({ length: 10 }, (_, i) => ({ key: String(i), set: { log } }));
+    await tables.write(LOCAL_OWNER, project, { table, columns: { log: "string" }, rows });
+    const result = await run();
+    expect(result.code).toBeUndefined();
+    expect(JSON.parse(result.valueJson!)).toEqual({ keys: rows.slice(0, 8).map(row => row.key), next_key: "7", last: log });
+
+    const read = vi.spyOn(tables, "read");
+    await writeFile(file, agent + "approvals: { ask_first: [stageflow.read_table] }\n");
+    await expect(run()).resolves.toMatchObject({ code: "artifact.binding_not_granted" });
+    await expect(services.catalog.assertBindingsAtPublish(project, owner, [binding])).rejects.toThrow(/without approval/);
+    await writeFile(file, agent);
+    const network = '{ network: [{ origin: "https://hooks.test", effect: "read", methods: ["GET"], path: "/" }] }';
+    await writeFunction(project, binding.function, toolSource(network));
+    await expect(run()).resolves.toMatchObject({ code: "artifact.binding_not_granted" });
+    await expect(services.catalog.assertBindingsAtPublish(project, owner, [binding])).rejects.toMatchObject({
+      code: "artifact.binding_not_granted",
+    });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("does not call the executor when the function is no longer read-only", async () => {

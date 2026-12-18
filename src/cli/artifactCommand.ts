@@ -823,6 +823,13 @@ function storageKeyFor(record: ArtifactRecord): string {
   return artifactStorageKey(record.project.id, artifactOwnerKey(record.owner), record.id);
 }
 
+function localArtifactServices(store: RunStore) {
+  return createArtifactHostServices({
+    functions: createFunctionInvoker({ store: store.functions }),
+    tables: new SqliteTableStore(globalStageflowHome()),
+  });
+}
+
 async function runRefreshSubcommand(
   parsed: ParsedRefreshArgs,
   store: RunStore,
@@ -846,10 +853,7 @@ async function runRefreshSubcommand(
       return reportQueryError(new ArtifactQueryError(404, "artifact.not_live", "Artifact is not live"), parsed.json, out);
     }
     const root = roots.find((item) => item.project_root === record.project.id);
-    const artifacts = createArtifactHostServices({
-      functions: createFunctionInvoker({ store: store.functions }),
-      tables: new SqliteTableStore(globalStageflowHome()),
-    });
+    const artifacts = localArtifactServices(store);
     const result = await artifactCall(() => artifacts.refresh.refreshArtifact(
       db,
       { owner: LOCAL_OWNER, projectRoot: root?.path ?? record.project.id, projectId: record.project.id },
@@ -909,10 +913,7 @@ async function runQuerySubcommand(
     const record = await readArtifact(artifactStore, LOCAL_OWNER, parts.ownerKey, parts.id, parsed.projectRoot, roots);
     const root = roots.find((item) => item.project_root === record.project.id);
     const args = parseQueryArgsJson(parsed.args);
-    const artifacts = createArtifactHostServices({
-      functions: createFunctionInvoker({ store: store.functions }),
-      tables: new SqliteTableStore(globalStageflowHome()),
-    });
+    const artifacts = localArtifactServices(store);
     const result = await artifactCall(() => artifacts.queries.queryBinding(
       db,
       { owner: LOCAL_OWNER, projectRoot: root?.path ?? record.project.id, projectId: record.project.id },

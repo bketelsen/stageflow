@@ -1,7 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
-import { grantedStageflowTools } from "../toolkit/meta.js";
+import { canBindTable } from "../agents/policy.js";
 import { parseAgentYaml } from "../config/loadAgent.js";
 import {
   parseFunctionAttachment,
@@ -212,7 +212,7 @@ async function agentFunctionAccess(
   }
   return {
     ok: true, grants: attachment.grants,
-    canReadTables: grantedStageflowTools(parsed.value.tools.stageflow).includes("read_table"),
+    canReadTables: canBindTable(parsed.value),
   };
 }
 
@@ -570,7 +570,14 @@ async function checkBinding(
   if (binding.table !== undefined && !access.canReadTables) {
     return {
       failure: bindingFailure("artifact.binding_not_granted", `manifest.bindings[${index}].table`,
-        "Table input requires a project agent with read_table access"),
+        "Table input requires a project agent with read_table access without approval"),
+      grants: [],
+    };
+  }
+  if (binding.table !== undefined && loaded!.capabilities.some((capability) => capability.type === "api")) {
+    return {
+      failure: bindingFailure("artifact.binding_not_granted", `manifest.bindings[${index}].function`,
+        "Table input requires a function without network access"),
       grants: [],
     };
   }
