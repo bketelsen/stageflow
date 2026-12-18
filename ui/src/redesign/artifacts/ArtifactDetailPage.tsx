@@ -135,6 +135,7 @@ function LiveSection({
   const refreshed = formatLiveRefreshed(data?.last_refreshed_at ?? live.last_refreshed_at ?? null, nowMs ?? Date.now());
   const errorCode = data?.last_error_code ?? live.last_error_code ?? null;
   const bindings = live.bindings ?? [];
+  const mixedTimes = new Set(data?.snapshots.map((s) => s.fetched_at)).size > 1;
   return (
     <div className="border-b border-[var(--sf-hairline)] py-2">
       <div className="text-[11px] uppercase tracking-wide text-[var(--sf-text-3)]">Live</div>
@@ -145,6 +146,7 @@ function LiveSection({
         <div className="text-[13px] text-[var(--sf-text-1)]" title={refreshed.title ?? undefined}>
           Last refreshed {refreshed.label}
         </div>
+        {mixedTimes ? <div className="text-[13px] text-[var(--sf-text-2)]">Data was fetched at different times.</div> : null}
         {updatedAgo ? <div className="text-[13px] text-[var(--sf-text-2)]">{updatedAgo}</div> : null}
         {autoNote ? <div className="text-[13px] text-[var(--sf-text-2)]">{autoNote}</div> : null}
         <div className="text-[13px] text-[var(--sf-text-1)]">Last error {errorCode ?? "—"}</div>
@@ -189,6 +191,7 @@ function LiveSection({
             <details key={`${snapshot.binding_id}:${snapshot.args_hash}`}>
               <summary className="cursor-pointer text-[13px] text-[var(--sf-text-1)]">
                 {snapshot.binding_id} {snapshot.status}
+                {mixedTimes ? ` · ${formatLiveRefreshed(snapshot.fetched_at, nowMs ?? Date.now()).title ?? "Unknown time"}` : null}
               </summary>
               <pre className="sf-mono mt-1 whitespace-pre-wrap text-[12px] text-[var(--sf-text-1)]">{shown.text}</pre>
               {shown.truncated ? (

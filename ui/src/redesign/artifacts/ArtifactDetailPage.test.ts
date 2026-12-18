@@ -238,6 +238,22 @@ describe("artifact detail", () => {
     expect(html).toContain("Delete failed");
   });
 
+  it("shows each snapshot time when a report mixes results", () => {
+    const snapshot = (binding_id: string, fetched_at: string) => ({
+      binding_id, fetched_at, args_hash: "h", value: {}, duration_ms: 4, status: "ok" as const, error_code: null,
+    });
+    const newer = "2026-11-24T13:00:00.000Z";
+    const live = { status: "fresh" as const, last_refreshed_at: newer, last_error_code: null, bindings: [] };
+    const html = renderToStaticMarkup(createElement(ArtifactDetailView, {
+      meta: artifactDetailMeta(record({ kind: "live.declarative", live })), preview: null, live,
+      liveData: { ...live, errors: [], snapshots: [snapshot("sales", newer), snapshot("stock", "2026-11-24T10:00:00.000Z")] },
+      onBack: () => undefined,
+    }));
+    expect(html).toContain("Data was fetched at different times.");
+    expect(html).toContain("sales ok · 2026-11-24 13:00:00 UTC");
+    expect(html).toContain("stock ok · 2026-11-24 10:00:00 UTC");
+  });
+
   it("shows a live program, bindings, snapshots, and refresh", () => {
     const big = formatLiveSnapshotJson("x".repeat(LIVE_SNAPSHOT_DISPLAY_MAX_BYTES + 20));
     expect(big.truncated).toBe(true);

@@ -249,7 +249,10 @@ export class SqliteAgentStore implements AgentStorePort {
     patch: DefinitionStatePatch,
     now: string,
   ): Promise<void> {
-    this.updateDefinitionStateSync(owner, projectKey, agentId, patch, now);
+    this.db.transaction(() => {
+      this.updateDefinitionStateSync(owner, projectKey, agentId, patch, now);
+      if (patch.archived) this.clearSchedule(owner, projectKey, agentId);
+    })();
   }
 
   async appendRevision(owner: OwnerScope, projectKey: string, input: AppendRevisionInput): Promise<number> {
@@ -619,10 +622,19 @@ export class SqliteAgentStore implements AgentStorePort {
       );
   }
 
+  private clearSchedule(owner: OwnerScope, projectKey: string, agentId: string): void {
+    this.db.prepare("DELETE FROM agent_schedules WHERE owner_scope = ? AND project_key = ? AND agent_id = ?")
+      .run(owner.id, projectKey, agentId);
+  }
+
   private appendRevisionSync(owner: OwnerScope, projectKey: string, input: AppendRevisionInput): number {
     const agentId = input.definition.id;
     const existing = this.getDefinitionSync(owner, projectKey, agentId);
     const revision = (existing?.currentRevision ?? 0) + 1;
+    const previous = existing && this.getRevisionSync(owner, projectKey, agentId, existing.currentRevision)?.definition;
+    if (previous?.schedule?.refresh_artifact !== input.definition.schedule?.refresh_artifact) {
+      this.clearSchedule(owner, projectKey, agentId);
+    }
     this.db
       .prepare(
         `INSERT INTO agent_revisions

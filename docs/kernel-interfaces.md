@@ -122,6 +122,10 @@ Facts that belong to other stores come in as inputs; an artifact store never rea
 
 **Search.** `search` parses `text` with `artifactSearchTerms`: operators (`AND`, `OR`, `NOT`, `NEAR`) are dropped and at most 16 terms are kept. With no terms, the answer is `{ rows: [], total: 0 }`. A row matches only when every term matches it, case-insensitively. A term matches a whole word of the title, description, tags, summary or owner search text, and the last term also matches a word it begins (`rep` matches `report`). A store may match more than that. Core's in-memory store matches a term anywhere in those fields and in the id. Core's SQLite store does the same when its full-text index is unavailable, and its index also searches the body of text artifacts. Ranking is the store's own. It must stay stable from one page to the next, so pages neither repeat nor skip a row. `defineArtifactStoreConformance` checks what every store must match, and checks that rows matching no term are left out.
 
+## Agent schedules
+
+An agent's saved due time belongs to its scheduled action. In `AgentStorePort.appendRevision`, compare the previous and new `schedule.refresh_artifact`. If they differ, clear the due time for that owner, project and agent in the same transaction. This includes switching between chat and refresh, changing the report ID and removing a report schedule. Also clear the time when `updateDefinitionState` archives an agent. Keep the time across ordinary edits so an interrupted refresh can resume. `defineAgentStoreConformance` covers both cases.
+
 ## Run a suite
 
 Install Vitest next to Stageflow. It is an optional peer dependency, used only by `stageflow/conformance`. The main `stageflow` entry and `stageflow/kernel` load without it.

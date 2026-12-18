@@ -392,7 +392,7 @@ export async function createOperatorRoutes(deps: OperatorRouteDeps): Promise<Ope
     ?.start((event) => runWithOwner(deps.hostOwner, async () => {
       const { projectRoot, agentId } = event;
       if ("refreshArtifact" in event) {
-        await agentHost!.refreshScheduledArtifact(projectRoot, agentId, event.refreshArtifact);
+        await agentHost!.refreshScheduledArtifact(projectRoot, agentId, event.refreshArtifact, event.scheduledFor);
         return;
       }
       await agentHost!.chat.send({ projectRoot, agentId, text: event.message, source: "schedule" });

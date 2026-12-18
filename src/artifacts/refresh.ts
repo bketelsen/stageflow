@@ -38,6 +38,7 @@ export type ArtifactRefreshDeps = {
   projectRoot: string;
   /** The artifact's wire project id, as stored in `project_root_id`. Symbolic ids (`workspace`) differ from `projectRoot`. */
   projectId?: string;
+  scheduledFor?: string;
   now?: () => string;
   /** Defaults to the Host function invoker. Tests pass a spy. Eligibility failures do not call it. */
   invoke?: (projectRoot: string, input: FunctionCallInput) => Promise<FunctionRunView>;
@@ -624,7 +625,9 @@ async function refreshLocked(
     const existingRows = await snapshotRows(artifactsOf(db), deps.owner, key, manifest.bindings);
     for (const binding of manifest.bindings) {
       if (!selected.has(binding.id)) continue;
-      if (options.ifStale === true && !snapshotNeedsRefresh(snapshotFor(existingRows, binding), nowIso, ttl)) {
+      const snapshot = snapshotFor(existingRows, binding);
+      const covered = deps.scheduledFor && snapshot?.status === "ok" && snapshot.fetched_at >= deps.scheduledFor;
+      if (covered || (options.ifStale === true && !snapshotNeedsRefresh(snapshot, nowIso, ttl))) {
         sources.set(binding.id, "cache");
         continue;
       }

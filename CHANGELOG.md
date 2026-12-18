@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The [Frosty sharing example](examples/frosty/) exports a schema without transferring rows and installs with public web chat off. The client reports agent fields it ignores.
 - `read_table` accepts `limit: 0` on a named table for columns only. **Breaking for early `TableStore` implementations** that require a positive limit. `defineTableStoreConformance` now checks that this read returns empty rows and no cursor.
 
+### Changed
+- [Scheduled reports](docs/agents.md#schedules) recover after a Host interruption and retry a failed refresh twice, two minutes apart. A saved binding result can satisfy a missed refresh. Scheduled chats still advance before dispatch.
+- **Breaking for custom agent stores.** `AgentStorePort.appendRevision` must clear the saved due time when `schedule.refresh_artifact` changes, including a switch to or from chat. `updateDefinitionState` must also clear it on archive. The method signatures are unchanged. `defineAgentStoreConformance` checks this behavior.
+
 ## [0.73.39] - 2026-12-15
 
 ### Added
