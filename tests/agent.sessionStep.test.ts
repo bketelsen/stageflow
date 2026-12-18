@@ -26,7 +26,7 @@ afterEach(async () => {
 async function scripted(contextWindow = 100_000) {
   const root = await mkdtemp(path.join(tmpdir(), "sf-session-step-"));
   dirs.push(root);
-  const faux = createFauxCore({ models: [{ id: MODEL, contextWindow, maxTokens: 1000 }, { id: OTHER_MODEL, contextWindow, maxTokens: 1000 }] });
+  const faux = createFauxCore({ provider: PROVIDER, models: [{ id: MODEL, contextWindow, maxTokens: 1000 }, { id: OTHER_MODEL, contextWindow, maxTokens: 1000 }] });
   const opened: OpenModelRuntimeInput[] = [];
   const modelAccess: ModelAccess = {
     async openModelRuntime(input) {

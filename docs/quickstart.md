@@ -126,7 +126,7 @@ stages:
           type: object
 ```
 
-`sf init` fills `model` from the single configured provider when one is logged in (for example `openrouter/auto` or `anthropic/claude-sonnet-4-5`). With none or more than one configured provider, it writes the loud placeholder `CHANGE_ME/<provider-model>` — replace it before running.
+`sf init` fills `model` from the single configured provider when one is logged in (for example `openrouter/anthropic/claude-sonnet-5.5` or `anthropic/claude-sonnet-5-5`). With none or more than one configured provider, it writes the loud placeholder `CHANGE_ME/<provider-model>` — replace it before running.
 
 **`tasks/hello.task.yaml`**
 

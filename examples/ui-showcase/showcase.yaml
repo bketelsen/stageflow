@@ -11,7 +11,7 @@ system_prompt: |
   5. showcase-health: kind live.declarative bound to service_health, showing StatusPill and Tag per service
      in a Table and a Callout that summarizes the count of failing services.
   Then call emit_stage_envelope once with status success and a summary naming the five ids.
-model: openrouter/anthropic/claude-sonnet-4.5
+model: openrouter/anthropic/claude-sonnet-5.5
 artifacts:
   publish: true
   expect:

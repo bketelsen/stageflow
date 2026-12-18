@@ -52,6 +52,7 @@ describe.skipIf(!piAiPresent && !process.env.CI)("example Anthropic model ids", 
     const files = [
       ...exampleFiles(EXAMPLES),
       ...exampleFiles(DOCS),
+      ...exampleFiles(path.join(REPO_ROOT, "skills")),
       path.join(REPO_ROOT, "README.md"),
       path.join(REPO_ROOT, "src", "cli", "initTemplates.ts"),
     ];
