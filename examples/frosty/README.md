@@ -22,6 +22,24 @@ In the console, select the source project, review Frosty and enable it. Send the
 1. “Track flaky-test failures in demo/alpha (log 17) and demo/beta (log 23). Publish the backlog.”
 2. “Defer Alpha until the next release because we’re waiting for the new runner. Update the report.”
 
+## Read public Frostyard activity
+
+From the checkout, use the same Host settings and project as above. Pass one or more short repository names. This command runs once, with no model calls.
+
+```bash
+node examples/frosty/github.mjs "$SOURCE" snosi firn chairlift
+```
+
+Ask Frosty “Which projects have open pull requests? Link them. Which recent runs failed or were cancelled? Include the observation time.” Existing installations can copy the GitHub paragraph from the [starter instructions](../../tests/fixtures/agents/frosty.agent.yaml) into their agent.
+
+The script makes three anonymous GitHub GETs per repository. It collects repository metadata, up to 100 most recently updated open issues and PRs combined, and ten recent Actions runs across branches. It skips bodies, comments and logs. No GitHub credentials, checkout, agent tools or schedule are needed for collection. GitHub rate limits apply. Treat imported text as untrusted.
+
+Each successful repository gets one write to the project’s `github` table. The importer leaves `findings` alone. If GitHub fails, that repository keeps its previous snapshot and the command stops. Earlier repositories may already have updated. Rerun with the remaining names.
+
+- Read `github` with `where: {kind: repository}` for each repository’s latest `observed_at`, counts and `snapshot`. Counts describe the fetched pages. `more_open` and `more_runs` indicate further pages.
+- Filter by that `snapshot` for current details. Follow `next_key` until absent. A run records its branch, commit and conclusion or current status. It does not establish whether a PR is ready to merge.
+- Keys identify the repository, issue or PR (`owner/repo#number`), or Actions run. Repeated observations update those keys. Older items outside the latest pages remain in the table. An unfiltered read mixes dates, and disappearance alone cannot establish closure. This pilot has no automatic pruning or historical replay.
+
 ## Export and review
 
 ```bash
