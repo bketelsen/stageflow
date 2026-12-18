@@ -60,7 +60,7 @@ You can start here with just Frosty and some findings. In the project where you 
 
 Open `agent:frosty/triage`. Check the counts against the backlog and confirm that the binding lists `findings`. After a backlog change, use **Refresh now** to see the new numbers without another model turn. For a recurring report, grant [scheduling](#let-frosty-set-the-time) and ask Frosty to refresh **triage** on Sundays.
 
-The Host saves the JavaScript formatter in the project's functions directory and attaches it only for live bindings. Each changed calculation gets a new function. Older functions and attachments remain. Review the changes if you track this project in Git. The export example below currently carries only the named `frosty_overview` example. Chat-created reports stay local.
+The Host saves the JavaScript formatter in the project's functions directory and attaches it only for live bindings. Each changed calculation gets a new function. Publishing a new formatter from chat clears unused earlier drafts for that report. Retained versions keep their functions. Local edits and newer drafts stay in place. Review the changes if you track this project in Git. The export example below currently carries only the named `frosty_overview` example. Chat-created reports stay local.
 
 ## Open a live overview
 

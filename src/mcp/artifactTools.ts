@@ -30,6 +30,7 @@ import {
   type ArtifactListQuery,
 } from "../artifacts/query.js";
 import { createArtifactHostServices } from "../artifacts/bindingQuery.js";
+import { TableError, TableNotFoundError } from "../tables/storePort.js";
 import { isFunctionError } from "../functions/service.js";
 import { MAX_FUNCTION_SOURCE_BYTES } from "../config/loadFunction.js";
 import { createFunctionInvoker } from "../functions/invoke.js";
@@ -396,6 +397,10 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
               catalog: artifacts.catalog,
               programs: artifacts.programs,
             });
+            const root = roots.find((r) => r.project_root === published.project_root);
+            if (root && !root.read_only && value.owner.kind === "agent" && value.owner.agent && deps.functionService) {
+              await deps.agentService?.pruneReportDrafts(root.path, root.project_root, value.owner.agent, value.id, value.manifest, deps.functionService, sqliteArtifactStore(db));
+            }
             return {
               key: published.key,
               version: published.version,
@@ -437,6 +442,7 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
       return textResult(await work(deps.agentService, root, owner.agent, parts.id));
     } catch (error) {
       if (error instanceof CatalogPathError) return textResult(catalogPathErrorBody(error), true);
+      if (error instanceof TableError) return textResult({ code: error instanceof TableNotFoundError ? "tables.not_found" : "tables.invalid", message: error.message }, true);
       if (isAgentError(error) || isFunctionError(error)) return textResult({ code: error.code, message: error.message, issues: error.issues }, true);
       throw error;
     }
@@ -454,8 +460,10 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
     async ({ key, table, body, project_root }) => {
       if (!deps.functionService) return textResult({ code: "function.store_unavailable" }, true);
       const functions = deps.functionService;
+      const tables = deps.tables;
+      if (!tables) return textResult({ code: "tables.unavailable" }, true);
       return agentReport(key, project_root, async (service, root, agent, id) => {
-        const fn = await service.createReportFunction(root, agent, id, body, functions);
+        const fn = await service.createReportFunction(root, agent, id, body, functions, tables, table);
         return { key, binding: { id: "data", function: fn, table, args: {} } };
       });
     },

@@ -1,3 +1,7 @@
+import { compileFunction } from "node:vm";
+import { artifactStorageKey } from "../artifacts/keys.js";
+import type { ArtifactStorePort } from "../artifacts/storePort.js";
+import type { TableStore } from "../tables/storePort.js";
 import { CronPattern } from "croner";
 import { renderCatalogYaml } from "../config/preserveCatalogYaml.js";
 import { Effect } from "effect";
@@ -21,7 +25,7 @@ import {
   type AgentDefinition,
   type AgentIssue,
 } from "../config/loadAgent.js";
-import { isFunctionError, type FunctionService } from "../functions/service.js";
+import { FunctionError, isFunctionError, type FunctionService } from "../functions/service.js";
 import { attachmentIssuesFromFiles, readFunctionFile, sameFunctionDefinition, type FunctionDefinition } from "../config/loadFunction.js";
 import { agentThreadKey, inboundDedupeKey, sessionThreadKey, type AgentInboundMessage } from "./communications/port.js";
 import {
@@ -168,6 +172,10 @@ function id(prefix: string): string {
 
 function sameDefinition(left: AgentDefinition, right: AgentDefinition): boolean {
   return serializeAgentDefinition(left) === serializeAgentDefinition(right);
+}
+
+function reportPrefix(agentId: string, reportId: string): string {
+  return "report_" + sha256(JSON.stringify([agentId, reportId])).slice(0, 16) + "_";
 }
 
 function validReportTiming(cron: string, timezone?: string): boolean {
@@ -1867,7 +1875,10 @@ export class AgentService {
     return renderCatalogYaml(text, raw, { keepUnknownTopLevel: false });
   }
 
-  async createReportFunction(projectRoot: string, agentId: string, reportId: string, body: string, functions: FunctionService) {
+  async createReportFunction(
+    projectRoot: string, agentId: string, reportId: string, body: string, functions: FunctionService,
+    tables: TableStore, table: string,
+  ) {
     return this.exclusive(projectRoot, async () => {
       await this.sync(projectRoot);
       const { row, revision } = await this.currentRevision(projectRoot, agentId);
@@ -1876,8 +1887,15 @@ export class AgentService {
       if (!grantedStageflowTools(current.tools.stageflow).includes("create_report_function") || !canBindTable(current)) {
         throw new AgentError("agent.tool_not_granted", "Reports require artifacts.reports and read_table without ask-first.");
       }
+      try {
+        // Parse just the body without executing it. Module syntax alone allows closing execute early.
+        compileFunction(body, ["context"]);
+      } catch {
+        throw new FunctionError("function.invalid", "Provide only the JavaScript body of the formatter.");
+      }
+      await tables.read(this.owner(), projectRoot, { table, limit: 0 });
       // Changed code gets a new id so it cannot change an already published report.
-      const id = "report_" + sha256(JSON.stringify([agentId, reportId, body])).slice(0, 20);
+      const id = reportPrefix(agentId, reportId) + sha256(body).slice(0, 20);
       const definition: FunctionDefinition = {
         id, name: `Report for ${agentId}/${reportId}`.slice(0, 120), kind: "tool", timeout_ms: 5000,
         tool_name: id, tool_description: "Format a project table for a live report.",
@@ -1911,6 +1929,61 @@ export class AgentService {
       await this.writeRevision(projectRoot, next, actor, `Attach formatter for ${reportId}`, null, yaml);
       return id;
     });
+  }
+
+  async pruneReportDrafts(
+    projectRoot: string, projectId: string, agentId: string, reportId: string, manifest: unknown,
+    functions: FunctionService, artifacts: ArtifactStorePort,
+  ): Promise<void> {
+    const prefix = reportPrefix(agentId, reportId);
+    const bindings = (manifest as { bindings?: { function: string }[] } | undefined)?.bindings;
+    const published = Array.isArray(bindings) && bindings.find((b) => b.function?.startsWith(prefix));
+    if (!published) return;
+    await this.exclusive(projectRoot, async () => {
+      await this.sync(projectRoot);
+      const { row, revision } = await this.currentRevision(projectRoot, agentId);
+      const current = revision.definition;
+      if (row.issues.length || !grantedStageflowTools(current.tools.stageflow).includes("create_report_function")) return;
+      const attached = current.tools.functions ?? [];
+      const index = attached.findIndex((fn) => fn.id === published.function);
+      if (index <= 0) return;
+      // A newer draft may still be waiting for publication. Retained versions can share a formatter.
+      const candidates = attached.slice(0, index).filter((fn) => fn.id.startsWith(prefix) && fn.chat === false && !fn.grants.length);
+      if (!candidates.length) return;
+      const unused = new Set(candidates.map((fn) => fn.id));
+      const keepReferenced = (versions: readonly { manifest_json: string | null }[]) => {
+        for (const version of versions) {
+          if (!version.manifest_json?.includes(prefix)) continue;
+          for (const binding of JSON.parse(version.manifest_json).bindings ?? []) unused.delete(binding.function);
+        }
+      };
+      // Only check other reports when this report's own history leaves an apparent orphan.
+      const key = artifactStorageKey(projectId, `agent:${agentId}`, reportId);
+      keepReferenced(await artifacts.listVersions(this.owner(), key));
+      if (!unused.size) return;
+      keepReferenced(await artifacts.listStoredVersions(this.owner()));
+      const drafts = new Map<string, string>();
+      for (const id of unused) {
+        const created = await functions.getRevision(projectRoot, id, 1);
+        if (created.author !== "create_report_function" || created.source !== "api") continue;
+        const file = await readFunctionFile(projectRoot, id);
+        if (!file.missing && file.text === created.yaml) drafts.set(id, created.yaml);
+      }
+      if (!drafts.size) return;
+      const next = { ...current, tools: { ...current.tools, functions: attached.filter((fn) => !drafts.has(fn.id)) } };
+      const yaml = await this.editAgentYaml(projectRoot, row, (raw) => {
+        const tools = raw.tools as Record<string, unknown>;
+        tools.functions = (tools.functions as { id: string }[]).filter((fn) => !drafts.has(fn.id));
+      });
+      await this.writeRevision(projectRoot, next, { source: "api", author: "create_report_function" }, `Remove unused drafts for ${reportId}`, null, yaml);
+      for (const [id, expectedYaml] of drafts) {
+        try {
+          await functions.delete(projectRoot, id, expectedYaml);
+        } catch (error) {
+          if (!isFunctionError(error) || error.code !== "function.in_use") throw error;
+        }
+      }
+    }).catch(() => console.warn("Skipped report draft cleanup after publication"));
   }
 
   /* ---------- schedules ---------- */

@@ -223,11 +223,13 @@ export async function createAgentHostContext(options: {
               const db = sqliteConnectionFromStore(options.toolkitDeps!.store);
               if (!db) throw new Error("artifact publish is not available");
               const roots = await catalogRootsForArtifacts(options.toolkitDeps!.store);
-              return publishSessionArtifact(
+              const published = await publishSessionArtifact(
                 { stores: sqlitePublishStores(db), roots, catalog: artifacts.catalog, programs: artifacts.programs },
                 { ownerScope: options.hostOwner, owner: { kind: "agent", agent: agentId }, projectRoot, source: { sessionId } },
                 body,
               );
+              await service.pruneReportDrafts(projectRoot, published.project_root, agentId, body.id, body.manifest, functions.service, sqliteArtifactStore(db));
+              return published;
             },
             agentSessions: agentStore,
             sessionCards: ({ sessionId, projectRoot }) =>
