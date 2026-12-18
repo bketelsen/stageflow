@@ -283,7 +283,7 @@ export function useArtifactViewModel(identity: ArtifactViewIdentity): ArtifactVi
             historical: viewing !== null,
             ownerKey,
             artifactId: id,
-            projectRoot,
+            projectRoot: projectRoot ?? record.project.id,
           },
     liveHtml:
       expiry || displayRecord.kind !== "live.html"

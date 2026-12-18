@@ -114,6 +114,14 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
     expect(report.snapshots[0].value).toMatchObject({
       open: 1, deferred: 0, total: 1, rows: [{ key: "private-row-alpha", status: "open" }],
     });
+    const openFindings = async () => {
+      const response = await fetch(host!.url + "/api/artifacts/agent:frosty/overview/query?project_root=" + encodeURIComponent(target), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ binding_id: "findings", args: { status: "open" } }),
+      });
+      return response.json();
+    };
+    expect(await openFindings()).toMatchObject({ snapshot: { value: { open: 1 } } });
     await table(target, "write_table", {
       rows: [{ key: "private-row-alpha", set: { status: "deferred", reason: "wait for release" } }],
     });
@@ -121,11 +129,7 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
     expect(updated.snapshots[0].value).toMatchObject({
       open: 0, deferred: 1, rows: [{ status: "deferred", reason: "wait for release" }],
     });
-    const filtered = await fetch(host.url + "/api/artifacts/agent:frosty/overview/query?project_root=" + encodeURIComponent(target), {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ binding_id: "findings", args: { status: "open" } }),
-    });
-    expect(await filtered.json()).toMatchObject({ snapshot: { value: { deferred: 1, rows: [] } } });
+    expect(await openFindings()).toMatchObject({ snapshot: { value: { deferred: 1, rows: [] } } });
 
     await table(target, "write_table", {
       rows: Array.from({ length: 200 }, (_, i) => ({ key: `repo-${i}`, set: { status: "open" } })),

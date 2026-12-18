@@ -19,6 +19,7 @@ export type ArtifactLiveStatus = "fresh" | "stale" | "refreshing" | "error";
 
 export type ArtifactLiveBinding = {
   id: string;
+  table?: string;
   function: string;
   args: Record<string, unknown>;
 };

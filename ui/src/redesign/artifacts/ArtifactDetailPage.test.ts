@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ArtifactRecord } from "../../api/artifacts";
 import { ArtifactDetailView } from "./ArtifactDetailPage";
-import { artifactDetailMeta, artifactVersionRows, deleteArtifactConfirm, formatLiveRefreshed, formatLiveSnapshotJson, liveExpiryPreview, LIVE_SNAPSHOT_DISPLAY_MAX_BYTES, LIVE_VERSION_SNAPSHOT_NOTE, recordForViewedVersion, showLiveRefresh, viewingVersionBanner } from "./artifactDetailModel";
+import { artifactDetailMeta, artifactVersionRows, deleteArtifactConfirm, formatLiveRefreshed, formatLiveSnapshotJson, liveExpiryPreview, LIVE_SNAPSHOT_DISPLAY_MAX_BYTES, LIVE_VERSION_SNAPSHOT_NOTE, recentOperatorChats, recordForViewedVersion, showLiveRefresh, viewingVersionBanner } from "./artifactDetailModel";
 import { expiredReasonText, previewFromContent } from "./renderers/previewModel";
 
 function record(patch: Partial<ArtifactRecord> = {}): ArtifactRecord {
@@ -67,7 +67,7 @@ describe("artifact detail", () => {
       source: { run_id: null, stage_id: null, attempt: null, session_id: "sess_1" },
     }));
     expect(meta.ownerLabel).toBe("agent · helper");
-    expect(meta.ownerPath).toBe("/agents/helper");
+    expect(meta.ownerPath).toBe("/agents/helper?project_root=examples");
     const html = renderToStaticMarkup(createElement(ArtifactDetailView, {
       meta,
       preview: { mode: "markdown", text: "# Hello" },
@@ -75,7 +75,29 @@ describe("artifact detail", () => {
       onOpenOwner: () => undefined,
     }));
     expect(html).toContain("agent · helper");
+    expect(html).toContain("Open source conversation");
+    expect(html).toContain("#/agents/helper/sessions/sess_1?project_root=examples");
+    expect(html).toContain("#/agents/helper/sessions/new?project_root=examples");
     expect(artifactDetailMeta(record({ owner: { kind: "agent", agent: "helper" } }), null, new Set()).ownerPath).toBeNull();
+  });
+
+  it("offers the three most recent operator chats without mixing in visitors or automated activity", () => {
+    const rows = ["web_public", "cli", "schedule", "console", "web_consumer", "mcp", "console"].map((source, i) => ({
+      source, id: String(i), title: null, updatedAt: "2026-11-24T12:00:00.000Z",
+    }));
+    expect(recentOperatorChats(rows).map((row) => row.id)).toEqual(["1", "3", "5"]);
+  });
+
+  it("keeps chat in the owner project and skips session cards, stages and missing roots", () => {
+    const owner = { kind: "agent", agent: "frosty" } as const;
+    const project = { id: "/repo/demo #2", registered: true };
+    const meta = artifactDetailMeta(record({ owner, project }));
+    const html = renderToStaticMarkup(createElement(ArtifactDetailView, { meta, preview: null, onBack: () => {} }));
+    expect(html).toContain("#/agents/frosty/sessions/new?project_root=%2Frepo%2Fdemo+%232");
+    expect(html).not.toContain("Open source conversation");
+    expect(artifactDetailMeta(record({ owner, scope: "session" })).chat).toBeUndefined();
+    expect(artifactDetailMeta(record({ owner, project: { ...project, registered: false } })).chat).toBeUndefined();
+    expect(artifactDetailMeta(record()).chat).toBeUndefined();
   });
 
   it("keeps the side panel when the file is expired", () => {

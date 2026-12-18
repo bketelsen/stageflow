@@ -241,13 +241,17 @@ export function agentCreatePath(opts?: { session?: string }): string {
   return `/agents/new?session=${encodeURIComponent(opts.session)}`;
 }
 
-export function agentPath(agentId: string, screen: "detail" | "edit" = "detail"): string {
-  const base = `/agents/${encodeURIComponent(agentId)}`;
-  return screen === "edit" ? `${base}/edit` : base;
+function agentProjectPath(path: string, projectRoot?: string): string {
+  return projectRoot ? `${path}?${new URLSearchParams({ project_root: projectRoot })}` : path;
 }
 
-export function agentSessionPath(agentId: string, sessionId: string): string {
-  return `${agentPath(agentId)}/sessions/${encodeURIComponent(sessionId)}`;
+export function agentPath(agentId: string, screen: "detail" | "edit" = "detail", projectRoot?: string): string {
+  const base = `/agents/${encodeURIComponent(agentId)}`;
+  return agentProjectPath(screen === "edit" ? `${base}/edit` : base, projectRoot);
+}
+
+export function agentSessionPath(agentId: string, sessionId: string, projectRoot?: string): string {
+  return agentProjectPath(`${agentPath(agentId)}/sessions/${encodeURIComponent(sessionId)}`, projectRoot);
 }
 
 export function agentRunPath(agentId: string, sessionId: string, runId: string): string {

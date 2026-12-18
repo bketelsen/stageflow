@@ -1,6 +1,6 @@
 import { parseStoredHtmlManifest, type HtmlCsp } from "./htmlManifest.js";
 import { isLiveHtmlKind, isLiveKind } from "./kinds.js";
-import { parseStoredLiveManifest } from "./manifest.js";
+import { parseStoredLiveManifest, type LiveBinding } from "./manifest.js";
 import type { ArtifactOriginView } from "./originApproval.js";
 import { artifactOwnerKey, ownerFromRow, type ArtifactOwner } from "./owners.js";
 
@@ -61,7 +61,7 @@ export type ArtifactLiveView = {
   status: ArtifactLiveStatus | null;
   last_refreshed_at: string | null;
   last_error_code: string | null;
-  bindings: Array<{ id: string; function: string; args: Record<string, unknown> }>;
+  bindings: LiveBinding[];
   refresh?: { on_view?: boolean; ttl_seconds?: number; auto_seconds?: number };
   library?: { name: string; version: string };
   libraries?: Array<{ name: string; version: string; allowEval?: boolean }>;

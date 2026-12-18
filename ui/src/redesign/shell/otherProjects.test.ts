@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CatalogRoot } from "../../api/types";
-import { clearScopesOutside, getSurfaceScope, setSurfaceScope, withSurfaceScope } from "../../api/projectScope";
+import { syncSurfaceScope, clearScopesOutside, getSurfaceScope, setSurfaceScope, withSurfaceScope } from "../../api/projectScope";
 import { createLatestGuard } from "./latestOnly";
 import { OtherProjectsNote } from "./OtherProjectsNote";
 import { countHiddenInOtherProjects, hiddenSummary } from "./otherProjects";
@@ -101,6 +101,15 @@ describe("surface scope lifecycle", () => {
     expect(getSurfaceScope("agents")).toBe("/repo/demo");
     expect(getSurfaceScope("functions")).toBeUndefined();
     clearScopesOutside("#/overview");
+    expect(getSurfaceScope("agents")).toBeUndefined();
+  });
+
+  it("restores the project on a linked chat and clears it on return to artifacts", () => {
+    syncSurfaceScope("#/agents/frosty/sessions/new?project_root=%2Frepo%2Fdemo+%232");
+    expect(getSurfaceScope("agents")).toBe("/repo/demo #2");
+    syncSurfaceScope("#/agents/frosty/sessions/one?project_root=workspace");
+    expect(withSurfaceScope("/api/agents/frosty/chat", "agents")).toBe("/api/agents/frosty/chat?project_root=workspace");
+    syncSurfaceScope("#/artifacts");
     expect(getSurfaceScope("agents")).toBeUndefined();
   });
 

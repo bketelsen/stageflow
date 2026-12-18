@@ -508,10 +508,20 @@ async function runVariant(
   };
   const now = deps.now ?? (() => new Date().toISOString());
   const ttl = effectiveTtlSeconds(manifest.refresh);
+  const defaultHash = argsHash(binding.args);
+  const cached = async (at: string) => {
+    const stored = await snapshotRow(db, deps.owner, storageKey, binding.id, hash);
+    if (!stored || snapshotNeedsRefresh(stored, at, ttl)) return undefined;
+    if (binding.table !== undefined) {
+      const latest = await snapshotRow(db, deps.owner, storageKey, binding.id, defaultHash);
+      if (latest && latest.fetched_at > stored.fetched_at) return undefined;
+    }
+    return cacheResult(binding.id, hash, stored);
+  };
   return state.refresh.share.coordinateRefresh(
     variantFlightKey(storageKey, binding.id, hash),
     share,
-    () => executeVariant(state, db, deps, storageKey, executed, index, hash, argsHash(binding.args), ifStale, ttl, now, pinned),
+    () => executeVariant(state, db, deps, storageKey, executed, index, hash, defaultHash, ifStale ? cached : undefined, now, pinned),
     () => runVariant(state, db, deps, storageKey, manifest, binding, index, merged, hash, ifStale, signal, pinned),
     {
       onCapacity: () => capacityResult(db, deps, storageKey, binding.id, hash),
@@ -520,9 +530,7 @@ async function runVariant(
         const live = await loadRow(db, deps.owner, storageKey);
         if (!live || live.deleted_at || !projectMatches(live.project_root_id, deps.projectRoot, deps.projectId)) return undefined;
         if (!isLiveKind(live.kind) || live.status === "expired") return undefined;
-        const stored = await snapshotRow(db, deps.owner, storageKey, binding.id, hash);
-        if (!stored || snapshotNeedsRefresh(stored, now(), ttl)) return undefined;
-        return cacheResult(binding.id, hash, stored);
+        return cached(now());
       },
     },
   );
@@ -537,17 +545,16 @@ async function executeVariant(
   index: number,
   hash: string,
   defaultHash: string,
-  ifStale: boolean,
-  ttl: number,
+  cached: ((at: string) => Promise<BindingQueryResult | undefined>) | undefined,
   now: () => string,
   pinned: { definition: FunctionDefinition; revision: number } | undefined,
 ): Promise<BindingQueryResult> {
   const row = assertLiveRow(await loadRow(db, deps.owner, storageKey), deps.projectRoot, deps.projectId);
   const startedVersion = row.current_version;
   const nowIso = now();
-  if (ifStale) {
-    const stored = await snapshotRow(db, deps.owner, storageKey, binding.id, hash);
-    if (stored && !snapshotNeedsRefresh(stored, nowIso, ttl)) return cacheResult(binding.id, hash, stored);
+  if (cached) {
+    const hit = await cached(nowIso);
+    if (hit) return hit;
   }
   const nowMs = Date.parse(nowIso);
   if (!tryAcquireVariant(state, storageKey, Number.isFinite(nowMs) ? nowMs : Date.now())) {
