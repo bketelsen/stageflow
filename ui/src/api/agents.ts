@@ -30,7 +30,7 @@ export type AgentDefinition = {
   project_context: boolean;
   execution: "trusted-local" | "sandbox";
   model: { backend: "pi" | "claude"; id?: string; thinking: ThinkingLevel };
-  tools: { builtin: BuiltinToolGroup[]; builtin_tools: string[]; mcp: Record<string, string[]>; skills: string[]; browser: boolean; stageflow: { groups: string[]; tools: string[] }; functions?: Array<{ id: string; grants?: unknown[] }> };
+  tools: { builtin: BuiltinToolGroup[]; builtin_tools: string[]; mcp: Record<string, string[]>; skills: string[]; browser: boolean; stageflow: { groups: string[]; tools: string[] }; functions?: Array<{ id: string; chat?: boolean; grants?: unknown[] }> };
   ui: { present: boolean; persistence?: "conversation" | "artifacts"; kinds: string[]; functions: string[] };
   approvals: {
     ask_first: string[];

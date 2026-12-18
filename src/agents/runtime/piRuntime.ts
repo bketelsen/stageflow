@@ -23,7 +23,7 @@ import {
   readCursorApiKey,
 } from "../../agent/cursorProvider.js";
 import { findProviderSupport } from "../../agent/providerSupport.js";
-import { agentHoldsSaveCard, grantedBuiltinTools, type AgentDefinition } from "../../config/loadAgent.js";
+import { agentHoldsSaveCard, chatFunctionAttachments, grantedBuiltinTools, type AgentDefinition } from "../../config/loadAgent.js";
 import { stripIdentityToolsFromDefinition } from "../consumerSafety.js";
 import { bindStageMemory, type StageMemory } from "../../memory/access.js";
 import { MemoryError, memoryHostFor } from "../../memory/host.js";
@@ -516,7 +516,7 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
     if (definition.model.backend !== "pi") {
       throw new AgentError("agent.backend_unavailable", `The ${definition.model.backend} backend is not available for agents yet.`);
     }
-    const attachedFunctions = definition.tools.functions ?? [];
+    const attachedFunctions = chatFunctionAttachments(definition);
     if (attachedFunctions.length > 0 && definition.model.id !== undefined && isCursorModelRef(definition.model.id)) {
       throw new AgentError(
         "agent.backend_unavailable",

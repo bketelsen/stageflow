@@ -49,6 +49,7 @@ If you create an agent without an `id`, one is made from the name (lowercase, ot
 | `tools.builtin_tools` | list of `read`, `grep`, `find`, `ls`, `write`, `edit`, `bash` | `[]` | Single tools on top of the groups. |
 | `tools.mcp` | map: server name → list of tool names | `{}` | Names match `^[A-Za-z0-9_.-]{1,64}$`. Each list needs at least one tool; `"*"` allows every tool of the server. `stageflow` is reserved. |
 | `tools.skills` | list of skill names | `[]` | Skills must be installed, or a session fails to start. |
+| `tools.functions` | list of function attachments | `[]` | Each attachment takes `id`, optional `grants` and optional `chat` (default true). Set `chat: false` to keep a [live artifact function](functions.md#attaching-a-function) out of chat. |
 | `tools.browser` | boolean | `false` | Stored but not wired to anything yet. |
 | `tools.stageflow.groups` | list of group ids | `[]` | See [Stageflow tools](agent-runtime.md#stageflow-tools). Artifact groups: `artifacts.read` (ask-first id `stageflow.get_artifact`, model tool `stageflow_get_artifact`), `artifacts.write` (ask-first id `publish_artifact`, model tool `publish_artifact`), `artifacts.cleanup` (ask-first id `stageflow.delete_artifact`, model tool `stageflow_delete_artifact`), `artifacts.refresh` (ask-first id `stageflow.refresh_artifact`, model tool `stageflow_refresh_artifact`). Refresh runs only an artifact this agent owns in the session's project. |
 | `tools.stageflow.tools` | list of tool names | `[]` | Single Stageflow tools on top of the groups. |

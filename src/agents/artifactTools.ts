@@ -1,6 +1,6 @@
 import type { OwnerScope } from "../owner/ownerScope.js";
 import path from "node:path";
-import type { AgentDefinition } from "../config/loadAgent.js";
+import { chatFunctionAttachments, type AgentDefinition } from "../config/loadAgent.js";
 import { grantedStageflowTools } from "../toolkit/meta.js";
 import type { ToolkitTool } from "../toolkit/index.js";
 import { STAGEFLOW_PI_PREFIX } from "./runtime/types.js";
@@ -50,7 +50,7 @@ export function agentArtifactPromptSection(
   projectRoot?: string,
 ): string | undefined {
   if (agentHoldsArtifactWrite(definition)) {
-    const functions = projectRoot ? bindableFunctionsFromAttachments(projectRoot, definition.tools.functions ?? []) : [];
+    const functions = projectRoot ? bindableFunctionsFromAttachments(projectRoot, chatFunctionAttachments(definition)) : [];
     const notes = agentHoldsArtifactRead(definition) ? [AGENT_ARTIFACT_READ_SENTENCE] : [];
     return withArtifactSentences(definition, genUiPublishPrompt({ publisher: "agent", notes, functions }));
   }

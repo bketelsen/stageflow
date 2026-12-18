@@ -7,7 +7,8 @@ import { functionsApi, FunctionApiError } from "../../api/functions";
 import { FunctionsDirectoryPage } from "./FunctionsDirectoryPage";
 import { FunctionEditorPage } from "./FunctionEditorPage";
 import { FunctionAttachmentPanel } from "./FunctionAttachmentPanel";
-import { placeFunction, staleGrants } from "./functionAttachments";
+import { AgentFunctionTools } from "./AgentFunctionTools";
+import { placeFunction, readAgentFunctions, staleGrants } from "./functionAttachments";
 import { accessFromDefinition, applyAccess } from "./functionAccess";
 import { filterFunctions, searchFunctions } from "./functionsDirectoryModel";
 import { relativeTime, slugId } from "./functionKinds";
@@ -421,6 +422,13 @@ describe("function editor polish", () => {
 });
 
 describe("function attachment rows", () => {
+  it("keeps and labels a binding-only agent attachment", () => {
+    const attachments = readAgentFunctions({ functions: [{ id: "report", chat: false }] });
+    expect(attachments).toEqual([{ id: "report", chat: false, grants: [] }]);
+    const html = renderToStaticMarkup(createElement(AgentFunctionTools, { attachments, catalog: [] }));
+    expect(html).toContain("Artifacts only");
+  });
+
   it("flags an attached function the catalog no longer has", () => {
     const draft: DraftPackagePayload = {
       pipeline: {

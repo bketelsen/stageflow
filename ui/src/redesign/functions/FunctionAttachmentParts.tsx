@@ -52,6 +52,7 @@ export function AttachedRow({
         {!compact && label !== attachment.id ? <span className={`${MONO} truncate text-[11px] text-[var(--sf-text-3)]`}>{attachment.id}</span> : null}
         <LuArrowUpRight aria-hidden className="size-3 shrink-0 text-[var(--sf-text-3)] opacity-0 group-hover:opacity-100" />
       </a>
+      {attachment.chat === false ? <span className="text-xs text-[var(--sf-text-2)]">Artifacts only</span> : null}
       {missing ? (
         <span className="flex shrink-0 items-center gap-1 text-[11px] text-[var(--sf-needs)]" title="No function with this id exists in the project">
           <LuTriangleAlert aria-hidden className="size-3" />

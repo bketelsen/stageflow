@@ -244,6 +244,8 @@ Variables the host may pass: `--sf-ground`, `--sf-panel`, `--sf-raised`, `--sf-t
 
 ## Publishing
 
+`POST /api/artifacts/validate` accepts the same body as publication. It checks the registered project, payload shape, size, manifest and program against the Host's library and available function schemas. Success returns `{ "valid": true, "warnings": [] }` with any diagnostics in `warnings`. It creates no files or versions and executes no functions. This lets a client check the program before attaching its functions. Publication still checks the owner, attachments, grants and binding arguments.
+
 `POST /api/artifacts` copies a static artifact into `$STAGEFLOW_HOME/artifacts/` and records a version. The body is:
 
 | Field | Required | Notes |

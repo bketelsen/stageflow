@@ -87,7 +87,7 @@ export function functionToolAsksFirst(
   if (!toolId.startsWith("function.")) return false;
   const id = toolId.slice("function.".length);
   const attachment = definition.tools.functions?.find((item) => item.id === id);
-  if (!attachment) return false;
+  if (!attachment || attachment.chat === false) return false;
   if (!projectRoot) return true;
   const fn = readFunctionDefinitionSync(projectRoot, id);
   if (!fn || fn.kind !== "tool") return true;

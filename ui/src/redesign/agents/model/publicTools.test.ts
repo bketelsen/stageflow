@@ -42,6 +42,13 @@ describe("public tools form helpers", () => {
     expect(visitorToolLines(def)).toEqual(["MCP notion (search) — visitors use your notion connection"]);
   });
 
+  it("leaves artifact-only functions out of chat and approval options", () => {
+    const def = defaultDefinition();
+    def.tools.functions = [{ id: "format", chat: false }, { id: "lookup" }];
+    expect(visitorToolLines(def)).toEqual(["function lookup"]);
+    expect(sideEffectingGrantIds(def)).toEqual(["function.lookup"]);
+  });
+
   it("merges suggested ask_first grants", () => {
     const def = defaultDefinition();
     const next = applyAskFirst(def, ["web.fetch"]);

@@ -105,6 +105,7 @@ const toolsSchema = z
       .array(
         z.strictObject({
           id: nonEmpty,
+          chat: z.boolean().optional(),
           grants: z.array(functionGrantSchema).default([]),
         }),
       )
@@ -527,6 +528,10 @@ export function agentHoldsSaveCard(definition: Pick<AgentDefinition, "tools"> & 
   );
 }
 
+export function chatFunctionAttachments(definition: Pick<AgentDefinition, "tools">) {
+  return (definition.tools.functions ?? []).filter((entry) => entry.chat !== false);
+}
+
 /** Every tool id the definition grants: builtin tool names, `<server>.<tool>`, and `agent:<id>`. */
 export function grantedToolIds(definition: Pick<AgentDefinition, "tools" | "sub_agents"> & { ui?: AgentDefinition["ui"] }): Set<string> {
   const ids = new Set<string>();
@@ -541,7 +546,7 @@ export function grantedToolIds(definition: Pick<AgentDefinition, "tools" | "sub_
     if (tool === "save_artifact") ids.add("publish_artifact");
     else ids.add(stageflowGrantId(tool));
   }
-  for (const attachment of definition.tools.functions ?? []) ids.add(`function.${attachment.id}`);
+  for (const attachment of chatFunctionAttachments(definition)) ids.add(`function.${attachment.id}`);
   for (const agentId of definition.sub_agents) ids.add(`agent:${agentId}`);
   return ids;
 }

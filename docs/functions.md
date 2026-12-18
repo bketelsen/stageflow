@@ -251,7 +251,9 @@ tools:
         - id: env_note_label
 ```
 
-The model calls a tool by its `tool_name`. Stages on the Claude and Cursor backends cannot call function tools, because the model would see a prefixed name. A stage that attaches one fails preflight with that reason.
+On an agent, set `chat: false` beside the attachment's `id` to use the function only for live artifact bindings. For example, `{ id: frosty_overview, chat: false }` allows a read-only dashboard to use the function. The Host leaves its name, schema and description out of the chat tools and artifact guidance. The attachment still needs grants for any capabilities. Existing sessions keep their pinned revisions.
+
+By default, the model calls a tool by its `tool_name`. Stages on the Claude and Cursor backends cannot call function tools, because the model would see a prefixed name. A stage that attaches one fails preflight with that reason.
 
 Run `sf validate --pipeline <file>` before a run. It reports a missing function (`function.missing`), a function of the wrong kind (`function.kind_mismatch`), a capability with no grant (`function.under_granted`), a grant for something the function does not ask for (`function.grant_not_requested`), and a function defined twice or under the wrong id (`function.format_conflict`, `function.id_conflict`, `function.id_mismatch`). Details: [CLI reference](cli-reference.md).
 

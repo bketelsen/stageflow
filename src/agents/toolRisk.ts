@@ -46,7 +46,7 @@ export function classifyTool(
   if (toolId.startsWith("function.")) {
     const id = toolId.slice("function.".length);
     const attachment = definition?.tools.functions?.find((item) => item.id === id);
-    if (!attachment || !projectRoot) return { class: "external", readOnly: false };
+    if (!attachment || attachment.chat === false || !projectRoot) return { class: "external", readOnly: false };
     const fn = readFunctionDefinitionSync(projectRoot, id);
     if (!fn || fn.kind !== "tool") return { class: "external", readOnly: false };
     const classified = classifyEffectivePolicy(effectiveFunctionPolicy(fn, attachment.grants));
