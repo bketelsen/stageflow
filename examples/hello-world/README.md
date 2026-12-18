@@ -11,7 +11,7 @@ This catalog uses `io` only (no `verify` / `on_verify_fail`). For upgrading olde
 
 ## Prerequisites
 
-- Node.js ≥ 20, Stageflow installed (`npm i -g stageflow`)
+- Build the CLI in the Stageflow checkout with `npm ci && npm run build && npm link` (Node 24).
 - Anthropic connected via `sf ui` or `sf providers login`. The stage `hello-research.yaml` uses `anthropic/claude-sonnet-5-5`.
 
 ## Commands

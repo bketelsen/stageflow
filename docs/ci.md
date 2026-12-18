@@ -364,8 +364,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
-      - run: npm i -g stageflow
+          node-version: "24"
+      - uses: actions/checkout@v4
+        with:
+          repository: bketelsen/stageflow
+          path: .stageflow-cli
+          persist-credentials: false
+      - run: npm ci && npm run build && npm link
+        working-directory: .stageflow-cli
       - run: sf validate --strict --json
 
   run-pipeline:
@@ -375,8 +381,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
-      - run: npm i -g stageflow
+          node-version: "24"
+      - uses: actions/checkout@v4
+        with:
+          repository: bketelsen/stageflow
+          path: .stageflow-cli
+          persist-credentials: false
+      - run: npm ci && npm run build && npm link
+        working-directory: .stageflow-cli
       - name: Provider auth
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

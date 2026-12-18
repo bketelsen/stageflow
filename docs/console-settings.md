@@ -59,7 +59,7 @@ One switch: **Desktop notification when a gate opens** (system notification or o
 
 ## Privacy & telemetry
 
-Anonymous product telemetry, off unless you turn it on. Full reference: [Product telemetry](telemetry.md).
+Sending [anonymous usage counts](telemetry.md) requires opt-in and a Host operator who sets `STAGEFLOW_TELEMETRY_ENDPOINT`. Without an endpoint, counts stay local.
 
 - **Share anonymous usage counts**: the on/off switch. When an environment variable or CI locks the setting, or `STAGEFLOW_TELEMETRY=1` forces it on, the switch is disabled and says why.
 - **What can be sent**: every event and property the Host is allowed to send, read from the Host's registry.

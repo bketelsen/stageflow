@@ -9,12 +9,12 @@
 #
 # Or extend a published release (prefer a digest pin):
 #   docker build -f docker/Dockerfile.browser \
-#     --build-arg BASE_IMAGE=ghcr.io/tejasghutukade/stageflow:x.y.z -t stageflow:browser .
+#     --build-arg BASE_IMAGE=ghcr.io/bketelsen/stageflow:x.y.z -t stageflow:browser .
 #
 # Host launch options (executable path, --no-sandbox) go in $STAGEFLOW_HOME/config.yaml;
 # copy docker/browser.config.example.yaml. No secrets are baked in.
 
-ARG BASE_IMAGE=ghcr.io/tejasghutukade/stageflow:local
+ARG BASE_IMAGE=ghcr.io/bketelsen/stageflow:local
 FROM ${BASE_IMAGE}
 
 ARG AGENT_BROWSER_VERSION=0.38.2

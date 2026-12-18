@@ -1,28 +1,8 @@
 import { TELEMETRY_SEND_TIMEOUT_MS } from "./emitter.js";
-import type { TelemetryEventRecord, TelemetrySink } from "./sink.js";
-
-/**
- * Stageflow's telemetry relay. It validates each event against the registry, adds the
- * PostHog project key from its own secret and forwards to PostHog Cloud (EU), so no key ships here.
- * Self-hosters can point the endpoint at their own relay or straight at PostHog with a key.
- */
-export const TELEMETRY_DESTINATION = {
-  endpoint: "https://telemetry.stage-flow.dev/batch",
-} as const;
+import { noopTelemetrySink, type TelemetryEventRecord, type TelemetrySink } from "./sink.js";
 
 export const STAGEFLOW_TELEMETRY_ENDPOINT_ENV = "STAGEFLOW_TELEMETRY_ENDPOINT";
 export const STAGEFLOW_TELEMETRY_KEY_ENV = "STAGEFLOW_TELEMETRY_KEY";
-
-function resolvedEndpoint(env: NodeJS.ProcessEnv): string {
-  const override = env[STAGEFLOW_TELEMETRY_ENDPOINT_ENV]?.trim();
-  return override || TELEMETRY_DESTINATION.endpoint;
-}
-
-function resolvedApiKey(env: NodeJS.ProcessEnv): string | undefined {
-  if (!env[STAGEFLOW_TELEMETRY_ENDPOINT_ENV]?.trim()) return undefined;
-  const key = env[STAGEFLOW_TELEMETRY_KEY_ENV]?.trim();
-  return key || undefined;
-}
 
 function mergeAbortSignals(outer: AbortSignal, timeoutMs: number): AbortSignal {
   if (typeof AbortSignal.timeout === "function" && typeof AbortSignal.any === "function") {
@@ -54,12 +34,14 @@ export function createPostHogTelemetrySink(options: {
   env?: NodeJS.ProcessEnv;
 }): TelemetrySink {
   const env = options.env ?? process.env;
+  const endpoint = env[STAGEFLOW_TELEMETRY_ENDPOINT_ENV]?.trim();
+  if (!endpoint) return noopTelemetrySink;
+  const apiKey = env[STAGEFLOW_TELEMETRY_KEY_ENV]?.trim();
 
   return {
     async send(events, signal) {
       if (signal.aborted) throw new Error("telemetry send aborted");
       if (events.length === 0) return;
-      const apiKey = resolvedApiKey(env);
 
       const distinctId = options.getInstallId();
       const batch = events.map((event) => ({
@@ -74,7 +56,7 @@ export function createPostHogTelemetrySink(options: {
       }));
 
       const combined = mergeAbortSignals(signal, TELEMETRY_SEND_TIMEOUT_MS);
-      const response = await fetch(resolvedEndpoint(env), {
+      const response = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(apiKey ? { api_key: apiKey, batch } : { batch }),

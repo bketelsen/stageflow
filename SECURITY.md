@@ -10,7 +10,7 @@
 
 **Please do not open a public GitHub issue for security vulnerabilities.**
 
-Report security issues through [GitHub Security Advisories](https://github.com/tejasghutukade/stageflow/security/advisories/new) (preferred) or by opening a private security advisory on this repository.
+Report security issues through [GitHub Security Advisories](https://github.com/bketelsen/stageflow/security/advisories/new) (preferred) or by opening a private security advisory on this repository.
 
 Include:
 
@@ -28,7 +28,7 @@ Stageflow is a local CLI and operator console:
 - **In scope:** the `sf` / `stageflow` CLI, bundled operator UI, MCP endpoint served by `sf ui`, and SQLite state under `~/.stageflow/`
 - **Out of scope:** third-party model providers (Anthropic, OpenAI, etc.), Pi runtime behavior, and project YAML you author locally
 
-Stageflow sends no data to its maintainers unless you opt in to [product telemetry](docs/telemetry.md): anonymous usage counts, off by default, sent only by the Host, never containing prompts, code, paths, names or secrets, and lockable off with `DO_NOT_TRACK=1` or `STAGEFLOW_TELEMETRY=0`. This is separate from **release update checks**, which are also off in CI, managed consoles, and source checkouts, or when you set `STAGEFLOW_UPDATE_CHECK=0` or turn checks off in Settings.
+[Product telemetry](docs/telemetry.md) requires opt-in and an explicit `STAGEFLOW_TELEMETRY_ENDPOINT`. Only the Host sends usage counts. It excludes prompts, code, paths, names and secrets. Lock telemetry off with `DO_NOT_TRACK=1` or `STAGEFLOW_TELEMETRY=0`. Release checks are separate and disabled for source and local Docker builds by default.
 
 Update checks contact only the configured npm registry (default `registry.npmjs.org`), `ghcr.io` for Docker image manifest resolution, and `api.github.com` for release notes. Requests use the fixed User-Agent `StageflowUpdateCheck/1`, send no cookies, and send no Stageflow version, Install ID, home id, or project data. Details: [docs/updates.md](docs/updates.md#network-and-privacy).
 

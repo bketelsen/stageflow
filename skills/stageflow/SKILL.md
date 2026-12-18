@@ -1,7 +1,7 @@
 ---
 name: stageflow
 description: Entry point and router for the Stageflow (`sf`) skill suite. Stageflow is a runtime for configurable multi-stage agent workflows (pipelines of stages, human gates, project agents, evals) with a local operator console, a CLI, and an MCP endpoint. Use for installing or upgrading the CLI, `sf init`, the stageflow.yaml manifest, provider login and model choice, `sf doctor`, starting the Host (`sf ui`, `sf mcp`), connecting this harness to the MCP endpoint, Docker or hosted setup, concepts and vocabulary, troubleshooting, and any general or unclear Stageflow request. Routes pipelines to `stageflow-pipelines`, agent files (`approvals.ask_first`, the agent channel, memories) to `stageflow-agents`, runs, pipeline-stage connections and Inbox approval decisions to `stageflow-operate`, and evals to `stageflow-evals`.
-compatibility: Needs Node 20+ and npm for the `sf` CLI, or Docker for the published image. Running stages needs credentials for at least one model provider.
+compatibility: Build from a checkout using Node 24 and npm or Docker. Running stages needs credentials for at least one model provider.
 ---
 
 # Stageflow
@@ -45,7 +45,7 @@ Common crossings:
 Run the steps in order. Each ends with a check you can observe. Skip a step only when its check already passes. Detail and failure handling are in `references/setup.md`.
 
 - [ ] **1. Probe.** Run `node --version` (needs 20+), `sf --version`, and `node <this skill's folder>/scripts/detect-host.mjs`. The script prints `up <url>` or `down <url>`, with `bearer` appended when a control token is set in the environment. Done when you know which of CLI, Host and provider are missing.
-- [ ] **2. Install or upgrade the CLI.** `npm i -g stageflow` installs `sf` and `stageflow`. Compare `sf --version` with `npm view stageflow version`; upgrade when behind. If the global install fails with a permissions error, do not use `sudo`: use `npx stageflow` in place of `sf` and tell the user. Done when `sf --version` prints the latest version.
+- [ ] **2. Install or upgrade the CLI.** Build `bketelsen/stageflow` from source as described in `references/setup.md`. Verify the executable points to this checkout. The npm package `stageflow` tracks the original project.
 - [ ] **3. Log in to a provider before `sf init`.** The sample pipeline's model comes from the providers already configured. Run `sf providers list`, then `sf providers status`. A human runs `sf providers login <id>` for a key prompt or OAuth. In CI or an agent shell use `--api-key-env <VAR>` with a key already in the environment. Done when `sf providers status` shows `configured` for the chosen provider. See `references/providers-and-models.md`.
 - [ ] **4. Initialize the project.** In the project root (a git repo is best) run `sf init`. It creates `stageflow.yaml`, `pipelines/hello.pipeline.yaml` and `tasks/hello.task.yaml` and skips files that exist. If the hello model reads `CHANGE_ME/...`, replace it with a real `provider/model` id. Then run `sf validate --strict --json`. Done when the output has `"ok": true` and the exit code is 0.
 - [ ] **5. Check the machine.** `sf doctor`. Done when no line is `[fail]`. Read the `[warn]` lines to the user; the `credentials` warning is a known false alarm for stored logins (see `references/troubleshooting.md`).
@@ -65,10 +65,10 @@ Read only the file the task needs. Files over 100 lines start with a table of co
 | `references/providers-and-models.md` | Logging in to a provider, headless keys, choosing and setting a model, judge providers |
 | `references/control-surface.md` | Deciding MCP or CLI, which commands autostart a Host, `--json` and exit codes |
 | `references/host-and-mcp.md` | Starting the Host, ports, tokens, health endpoints, MCP client config for Cursor, Claude Code, Codex and OpenCode, project registration |
-| `references/docker-and-hosted.md` | Running the published image, compose, container-only commands, the hosted library |
+| `references/docker-and-hosted.md` | Building the local image, compose, container-only commands, the hosted library |
 | `references/concepts.md` | Explaining a term or telling two similar things apart |
 | `references/troubleshooting.md` | Anything failed: autostart errors, port clashes, validation codes, run failures, provider errors |
 
 ## Updating this suite
 
-Skills are installed with `npx skills add tejasghutukade/stageflow`; run it again to update. The suite describes the CLI release it was verified against (see ground rule 1). When `sf --version` is older, some commands are missing: `sf browser` needs 0.29, `sf agents` 0.37, `sf eval` 0.41.
+Skills are installed with `npx skills add bketelsen/stageflow`; run it again to update. The suite describes the CLI release it was verified against (see ground rule 1). When `sf --version` is older, some commands are missing: `sf browser` needs 0.29, `sf agents` 0.37, `sf eval` 0.41.

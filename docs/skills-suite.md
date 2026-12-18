@@ -7,7 +7,7 @@ title: Skills Suite
 
 The Stageflow **harness skills suite** is one Agent Skills tree that coding agents load from a consumer project. It covers configurable-stage work — release automation, research flows, ops runbooks, SDLC, and anything else you author in pipeline YAML. It is not an SDLC-only pack.
 
-Install the suite into a consumer project with `npx skills add tejasghutukade/stageflow`. The same tree ships in the `stageflow` npm package for the checkout/npm copy path.
+Install the suite into a consumer project with `npx skills add bketelsen/stageflow` or copy it from this checkout.
 
 ## What ships
 
@@ -36,7 +36,7 @@ The operate skill presents a waiting gate on the host picker when one is already
 From a consumer project (project-scoped — do not pass `-g`):
 
 ```bash
-npx skills add tejasghutukade/stageflow
+npx skills add bketelsen/stageflow
 ```
 
 The CLI discovers the top-level `skills/` tree and copies each skill into the selected harness directories. Prefer a project install so Cloud Agents and teammates see the suite; user-level skill dirs do not travel to remote workers.

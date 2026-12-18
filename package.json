@@ -1,5 +1,6 @@
 {
   "name": "stageflow",
+  "private": true,
   "version": "0.73.39",
   "description": "Stageflow — CLI pipeline runtime for configurable stages on Pi",
   "type": "module",
@@ -44,11 +45,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tejasghutukade/stageflow.git"
+    "url": "git+https://github.com/bketelsen/stageflow.git"
   },
-  "homepage": "https://tejasghutukade.github.io/stageflow/",
+  "homepage": "https://github.com/bketelsen/stageflow#readme",
   "bugs": {
-    "url": "https://github.com/tejasghutukade/stageflow/issues"
+    "url": "https://github.com/bketelsen/stageflow/issues"
   },
   "keywords": [
     "cli",

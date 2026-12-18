@@ -5,68 +5,35 @@ title: Quickstart
 
 # Quick start
 
-Docker is the recommended way to run Stageflow: pull the published image and open the console. Install Node when you want the `sf` command on the machine. Either way you author the stages yourself: Stageflow does not ship built-in stage types.
-
-## Docker (recommended)
-
-The image is [`ghcr.io/tejasghutukade/stageflow`](https://github.com/tejasghutukade/stageflow/pkgs/container/stageflow). `0.73` is the current minor tag (`0.73.39` is that exact release). Each release is also tagged `x.y.z` and `x.y`.
-```bash
-docker run --rm --name stageflow \
-  -e STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1 \
-  -p 127.0.0.1:3847:3847 \
-  -v stageflow-data:/data \
-  ghcr.io/tejasghutukade/stageflow:0.73 \  sf ui
-```
-
-Open [http://127.0.0.1:3847](http://127.0.0.1:3847). Go to **Settings → Providers** and connect a model, then **New pipeline** on the Pipelines page. Pipelines you save in the console live on the `stageflow-data` volume, under `/data`.
-
-The published port stays on `127.0.0.1`. The process inside the container binds `0.0.0.0`, which is what Docker port publish needs, so `STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1` lets it start with no control token. That is safe only while the port is published on `127.0.0.1`; never use `-p 3847:3847`. To require a token, use `-e STAGEFLOW_REQUIRE_CONTROL_TOKEN=1` instead ([Docker — Turn on the control token](docker.md#turn-on-the-control-token)). Pass `sf ui` because the image command is `sf mcp`.
-
-To browse a project that is already on the machine, mount it and register that path:
-
-```bash
-docker run --rm --name stageflow \
-  -e STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1 \
-  -e STAGEFLOW_ENSURE_PROJECT_ROOTS=/project \
-  -p 127.0.0.1:3847:3847 \
-  -v stageflow-data:/data \
-  -v "$PWD":/project \
-  ghcr.io/tejasghutukade/stageflow:0.73 \  sf ui
-```
-
-That project needs the same files as the Node scaffold below (`stageflow.yaml`, a pipeline, a task), or you create them from the console. Building the image from a git checkout, instead of pulling it, is [Docker — Local try](docker.md#local-try-compose).
-
 ## Node
 
-Use this when you want `sf` in the shell on the machine.
-
-- **Node.js ≥ 20**
-- A Pi-compatible model provider (connect before your first run)
-
-Try without a global install (avoids `npm i -g` permission issues on many Linux setups):
+Use Node 24 and npm. Build this edition from the checkout. The global `stageflow` package on npm belongs to the original project.
 
 ```bash
-npx stageflow@latest --version
+git clone https://github.com/bketelsen/stageflow.git
+cd stageflow
+npm ci
+npm run build
+npm run ui:build
+npm link
+sf --version
+cd ..
 ```
 
-Persistent install:
+`npm link` makes `sf` and `stageflow` point to this checkout. To keep an existing global CLI, skip the link and use `node /absolute/path/to/stageflow/dist/cli.js` in place of `sf`.
 
-```bash
-npm i -g stageflow
-# If EACCES: npm config set prefix ~/.local && export PATH="$HOME/.local/bin:$PATH"
-# or: curl -fsSL https://raw.githubusercontent.com/tejasghutukade/stageflow/main/install.sh | bash
-```
+For a container, use [Docker Compose from this checkout](docker.md#local-try-compose).
 
 ### Golden path (Node)
 
 ```bash
 mkdir my-stageflow && cd my-stageflow && git init
-npx stageflow@latest providers login openrouter --type api_key --api-key-env OPENROUTER_API_KEY
-npx stageflow@latest init
-npx stageflow@latest validate --strict
-npx stageflow@latest ready --pipeline pipelines/hello.pipeline.yaml
-npx stageflow@latest ui    # http://127.0.0.1:3847
-npx stageflow@latest run --pipeline pipelines/hello.pipeline.yaml --task tasks/hello.task.yaml
+sf providers login openrouter --type api_key --api-key-env OPENROUTER_API_KEY
+sf init
+sf validate --strict
+sf ready --pipeline pipelines/hello.pipeline.yaml
+sf run --pipeline pipelines/hello.pipeline.yaml --task tasks/hello.task.yaml
+sf ui    # http://127.0.0.1:3847
 ```
 
 Connect a provider **before** `sf init` when you can — `sf init` fills `model` from the single configured provider. If you already ran `sf init` with `CHANGE_ME`, run `sf providers login …` then `sf init --fix-model`. `sf validate` warns on `CHANGE_ME`. `sf run` refuses to start while a model is still `CHANGE_ME`. `sf ready` also reports when the model’s provider is not connected.

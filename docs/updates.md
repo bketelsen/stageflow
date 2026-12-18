@@ -5,6 +5,8 @@ title: Updates
 
 # Updates
 
+**Source builds** use `git pull --ff-only`, `npm ci`, `npm run build` and `npm run ui:build` followed by a Host restart. Docker builds use `docker compose up --build -d` after pulling. Registry updates described below are for packaged distributions. This fork has no published npm package or image yet.
+
 The Host can look up newer **stable** Stageflow releases in the background and, on an npm global install on macOS or Linux with a writable prefix, apply them from the console or through `sf update`. Pipeline runs, agents, and your data stay on the same machine; the updater never runs `sudo` and never uses product [telemetry](telemetry.md).
 
 ## At a glance
@@ -125,7 +127,7 @@ This is **not** [product telemetry](telemetry.md). No telemetry events are sent 
 |------|------|----------------|
 | npm registry (`https://registry.npmjs.org` or [configured registry](environment-variables.md#host-and-network)) | All installs that check releases | GET packument for the `stageflow` package. No cookies. **User-Agent:** `StageflowUpdateCheck/1` only. No Stageflow version, home id, Install ID, or project data. |
 | `ghcr.io` (`/token`, then `/v2/.../manifests/<tag>`) | Docker install method only | Anonymous token request and manifest HEAD/GET to see if the image tag exists. Same User-Agent; no identifiers. |
-| `api.github.com` (`/repos/tejasghutukade/stageflow/releases`) | When an update is offered | Release metadata for notes and links. Failure leaves notes empty; it never blocks the offer. Same User-Agent; no identifiers. |
+| `api.github.com` (`/repos/bketelsen/stageflow/releases`) | When an update is offered | Release metadata for notes and links. Failure leaves notes empty; it never blocks the offer. Same User-Agent; no identifiers. |
 
 Requests time out after 5 seconds, are not retried, and failures are recorded as a code (`update_registry_timeout`, `update_registry_error`, `update_check_failed`) on `lastCheckError`.
 

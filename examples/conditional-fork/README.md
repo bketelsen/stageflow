@@ -6,7 +6,7 @@ See [YAML catalog — Route wiring](../../docs/yaml-catalog.md#route) (Route `if
 
 ## Prerequisites
 
-- Node.js ≥ 20, Stageflow installed (`npm i -g stageflow`), **or** this repo built (`npm run build`)
+- Build the CLI in the Stageflow checkout with `npm ci && npm run build && npm link` (Node 24).
 - Provider auth connected (`sf ui` → Settings → Providers, or `sf providers login …`)
 - Operator console for the gate: `sf ui` (default `http://127.0.0.1:3847`)
 

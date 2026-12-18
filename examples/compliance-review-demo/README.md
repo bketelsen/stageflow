@@ -37,7 +37,7 @@ see the project conversation this came from.
 
 ## Prerequisites
 
-- Node.js ≥ 20, Stageflow installed (`npm i -g stageflow`)
+- Build the CLI in the Stageflow checkout with `npm ci && npm run build && npm link` (Node 24).
 - A configured provider (`sf providers status`; at least one row
   `configured`)
 - No cloud account needed — without a working `gcloud` or `aws` CLI on

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { DOCKER_IMAGE } from "./constants.js";
 import { isHostedConsole } from "../server/hostedConsole.js";
 import type { TelemetryInstallType } from "../telemetry/registry.js";
 import type { TelemetryEnvSnapshot } from "../telemetry/envSnapshot.js";
@@ -135,7 +136,7 @@ function npmGlobalInstallCommand(): UpdateCommand[] {
 
 function dockerCommands(): UpdateCommand[] {
   return [
-    { id: "docker_pull", text: "docker pull ghcr.io/tejasghutukade/stageflow:<version>" },
+    { id: "docker_pull", text: `docker pull ${DOCKER_IMAGE}:<version>` },
     {
       id: "docker_compose",
       text:
@@ -144,9 +145,9 @@ function dockerCommands(): UpdateCommand[] {
     {
       id: "docker_run",
       text:
-        "docker run --rm --name stageflow -p 127.0.0.1:3847:3847 -v stageflow-data:/data ghcr.io/tejasghutukade/stageflow:<version> sf ui",
+        `docker run --rm --name stageflow -p 127.0.0.1:3847:3847 -v stageflow-data:/data ${DOCKER_IMAGE}:<version> sf ui`,
     },
-    { id: "docker_rollback_pull", text: "docker pull ghcr.io/tejasghutukade/stageflow:<previous>" },
+    { id: "docker_rollback_pull", text: `docker pull ${DOCKER_IMAGE}:<previous>` },
     { id: "docker_rollback_restore", text: "sf restore <backup>" },
   ];
 }

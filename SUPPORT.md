@@ -6,7 +6,7 @@ Stageflow is personal open-source software maintained by a solo developer. Suppo
 
 **GitHub Issues** is the primary channel:
 
-[https://github.com/tejasghutukade/stageflow/issues](https://github.com/tejasghutukade/stageflow/issues)
+[https://github.com/bketelsen/stageflow/issues](https://github.com/bketelsen/stageflow/issues)
 
 Use issues for:
 
@@ -20,8 +20,8 @@ Before opening an issue, check existing issues and the [documentation](docs/READ
 
 Help us help you faster:
 
-1. **Stageflow version** — `sf --version` or `npm list -g stageflow`
-2. **Node.js version** — `node --version` (requires ≥ 20)
+1. **Stageflow version** — `sf --version` and `git rev-parse --short HEAD` in the checkout
+2. **Node.js version** — `node --version` (Node 24 recommended)
 3. **What you tried** — commands, YAML snippets, or CI workflow steps
 4. **What happened** — error output, exit code, or unexpected behavior
 5. **What you expected**

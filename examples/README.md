@@ -62,7 +62,7 @@ Browse scope is declared in repo-root [`stageflow.yaml`](../stageflow.yaml). The
 ## Prerequisites (all examples)
 
 - **Node.js ≥ 20**
-- Stageflow CLI: `npm i -g stageflow` (or `npm run build` in this repo)
+- Build the CLI in the Stageflow checkout with `npm ci && npm run build && npm link` (Node 24).
 - **Provider auth** for `sf run` (not required for `sf validate`)
 
 ## Validate all examples

@@ -2,20 +2,20 @@
 
 Use this instead of checklist steps 2 and 6 in `SKILL.md` when the user wants a container or wants Stageflow embedded in another application. Confirm before `docker pull`, `docker run`, or `docker compose up`. Those publish a process and can spend model money once a provider key is present. Do not put a key in a compose file that will be committed. Use an untracked env file or a secret the user exports.
 
-This skill was checked against Stageflow 0.57.0. The image is published when that npm release is published.
+Build from a checkout of `https://github.com/bketelsen/stageflow.git`. This edition has no published images yet.
 
 ## Contents
 
-- Published image
+- Local image
 - Run it
-- Compose against the published image
+- Compose against the local image
 - Checkout compose
 - Commands inside the container
 - Hosted library
 
-## Published image
+## Local image
 
-The image is `ghcr.io/tejasghutukade/stageflow`. Each release is tagged `x.y.z` and `x.y` (same digest, linux/amd64 and linux/arm64). For this release that is `0.73.39` and `0.73`. Prefer a digest pin (`ghcr.io/tejasghutukade/stageflow@sha256:…`) for anything you will run again. The image is signed with keyless cosign on that digest.
+Build the local image with `docker build -t ghcr.io/bketelsen/stageflow:local .` in the checkout.
 The image already contains the CLI at `/usr/local/bin/sf`, the console assets, and the eval engine (promptfoo, about 1.2 GB under `/data/eval-engine/`). It does not contain a browser, `gh`, or your project's pipelines. It does not mount a Docker socket, so stage shell tools run inside this container.
 
 Defaults baked into the image:
@@ -39,13 +39,13 @@ A new volume is seeded from the image, including the baked eval engine. A bind m
 Local console, port published only on this machine. The published port stays on `127.0.0.1`. The process inside binds `0.0.0.0`, so `STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1` lets it start with no control token. That is safe only while the port is published on `127.0.0.1`; never use `-p 3847:3847` with it. To require a token, use `-e STAGEFLOW_REQUIRE_CONTROL_TOKEN=1` instead of the opt-in; it wins when both are set.
 
 ```bash
-docker pull ghcr.io/tejasghutukade/stageflow:0.73.39
+docker build -t ghcr.io/bketelsen/stageflow:local .
 docker run --rm --name stageflow \
   -e STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1 \
   -e STAGEFLOW_PROVIDER_OPENROUTER_API_KEY \
   -p 127.0.0.1:3847:3847 \
   -v stageflow-data:/data \
-  ghcr.io/tejasghutukade/stageflow:0.73.39 \
+  ghcr.io/bketelsen/stageflow:local \
   sf ui
 ```
 
@@ -63,13 +63,11 @@ When the port is not limited to this machine, set a token yourself and publish d
 
 ```bash
 export STAGEFLOW_CONTROL_TOKEN="$(openssl rand -hex 32)"
-docker pull ghcr.io/tejasghutukade/stageflow:0.73.39
-DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/tejasghutukade/stageflow:0.73.39)"
 docker run --rm --name stageflow \
   -e STAGEFLOW_CONTROL_TOKEN \
   -p 3847:3847 \
   -v stageflow-data:/data \
-  "$DIGEST"
+  ghcr.io/bketelsen/stageflow:local
 ```
 
 That form uses the image's default command, `sf mcp`. Add `sf ui` as the command when you need the console. Send the same token as `Authorization: Bearer` on `/mcp` and `/api/*`. `/livez` stays open. The user must keep the token. Do not echo it.
@@ -78,14 +76,14 @@ That form uses the image's default command, `sf mcp`. Add `sf ui` as the command
 
 Deleting the `stageflow-data` volume deletes runs and credentials. Run `sf backup` first, or `sf archive` for everything the Host keeps (`setup.md`).
 
-## Compose against the published image
+## Compose against the local image
 
-This is the standing Host without a Stageflow checkout. Save it where the user wants to run compose. Do not commit the env file that holds keys.
+Build the image first. Save it where the user wants to run compose. Do not commit the env file that holds keys.
 
 ```yaml
 services:
   stageflow:
-    image: ghcr.io/tejasghutukade/stageflow:0.73.39
+    image: ghcr.io/bketelsen/stageflow:local
     command: ["sf", "ui"]
     ports:
       - "127.0.0.1:3847:3847"
@@ -116,10 +114,9 @@ After `curl -fsS http://127.0.0.1:3847/livez` returns 200, connect the harness a
 
 ## Checkout compose
 
-The Stageflow repository ships a `docker-compose.yml` that builds the image from the checkout and also builds a `stageflow-bash` sandbox. That file sets `image: ghcr.io/tejasghutukade/stageflow:local`, `command: ["sf", "ui"]`, the same localhost publish, and a Docker socket mount so stage shell tools can start sandbox containers. Mounting `/var/run/docker.sock` is root on the host. That file runs with no control token by default; set `STAGEFLOW_REQUIRE_CONTROL_TOKEN=1` in `.env` to turn it on. The container logs then print `Control token: <token>` on first start. Later starts reuse it and print the file path. If the logs don't show it (for example after a restart, when the token is reused), run `docker exec <container> cat /data/control-token`. Use it only when the user has a checkout and asked for that sandbox. It is not the path for a customer who installed this skill into their own project.
+Run `docker compose up --build -d` in the checkout to build and serve the console. The shipped `docker-compose.yml` binds to localhost without a control token by default. Set `STAGEFLOW_REQUIRE_CONTROL_TOKEN=1` in `.env` to turn it on. Only the optional `docker-compose.sandbox.yml` overlay mounts the Docker socket, which grants root access on the host.
 
-To point that file at a published image instead of a local build, set the service `image` to `ghcr.io/tejasghutukade/stageflow:0.73.39` (or a digest) and remove the `build` key. Keep the socket mount only if you still want the sandbox.
-A browser stage needs a second image. The published image has no Chromium. Build the recipe `docker/Dockerfile.browser` from a checkout with `BASE_IMAGE` set to the published digest, and mount a Host config file at `/data/config.yaml` that sets `browser.executable_path`. Do not put browser paths in pipeline YAML.
+For browser stages, build `docker/Dockerfile.browser` on top of the local image. Set `browser.executable_path` in `/data/config.yaml` on the Host. Keep browser paths out of pipeline YAML.
 
 ## Commands inside the container
 

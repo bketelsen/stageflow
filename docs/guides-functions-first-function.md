@@ -158,7 +158,7 @@ The value comes from the environment of the process that runs the stage, so star
 ## 5. Where to go next
 
 - **A routing function** picks the next stage. A **tool** gives a stage or an agent something to call, with a JSON schema. [Functions](functions.md#the-three-kinds) shows what each returns.
-- The [function manual pack](https://github.com/tejasghutukade/stageflow/tree/main/examples/function-manual) has a verification, a routing function and a tool, each with a pipeline you can run by hand.
+- The [function manual pack](https://github.com/bketelsen/stageflow/tree/main/examples/function-manual) has a verification, a routing function and a tool, each with a pipeline you can run by hand.
 - Read files with `context.artifacts.readJson("report.json")` after setting `artifacts: "read"`. [Access](functions.md#access-what-a-function-may-touch) covers files, variables and network.
 - Script it: the [Functions API](function-api.md) and the [MCP tools](mcp.md#function-tools) create, save and test functions.
 - If something fails, [Troubleshooting](functions.md#troubleshooting) maps each message to a fix.

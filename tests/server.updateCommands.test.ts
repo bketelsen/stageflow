@@ -219,7 +219,7 @@ describe("update HTTP pinned commands", () => {
         const commands = body.capability.commands ?? [];
         expect(body.available).toBe(true);
         expect(commands.find((c) => c.id === "docker_pull")?.text).toBe(
-          `docker pull ghcr.io/tejasghutukade/stageflow:${TARGET}`,
+          `docker pull ghcr.io/bketelsen/stageflow:${TARGET}`,
         );
         expect(commands.some((c) => c.id === "docker_minor_tag_note")).toBe(true);
         expect(commands.find((c) => c.id === "docker_rollback_pull")?.text).toContain(PACKAGE_VERSION);

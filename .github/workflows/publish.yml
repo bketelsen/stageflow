@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   publish:
+    if: vars.STAGEFLOW_PUBLISH_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

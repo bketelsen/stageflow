@@ -18,6 +18,7 @@ describe("packaging manifest", () => {
     const files = pkg.files as string[];
     expect(files).toEqual(expect.arrayContaining(["dist", "README.md", "LICENSE"]));
     expect(pkg.license).toBe("MIT");
+    expect(pkg.private).toBe(true);
   });
 
   it("prepublishOnly builds CLI, UI, and copies UI into dist", () => {
@@ -28,10 +29,10 @@ describe("packaging manifest", () => {
     expect(prepublishOnly).toMatch(/\bcopy:ui-dist\b/);
   });
 
-  it("repository URL points at tejasghutukade/stageflow", () => {
+  it("repository URL points at bketelsen/stageflow", () => {
     const repository = readPkg().repository as { url?: string } | string | undefined;
     const url =
       typeof repository === "string" ? repository : (repository?.url ?? "");
-    expect(url).toMatch(/tejasghutukade\/stageflow/);
+    expect(url).toMatch(/bketelsen\/stageflow/);
   });
 });

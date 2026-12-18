@@ -5,7 +5,7 @@ title: Docker and self-hosting
 
 # Docker and self-hosting
 
-Docker is the recommended way to run Stageflow. Pull **`ghcr.io/tejasghutukade/stageflow`** and start the console with the command in [Pull and run](#pull-and-run-ghcr). The same page covers data-safety and ops for a self-hosted Host. A multi-stage `Dockerfile` at the repo root builds the image. On each unpublished `package.json` version published from `main`, `.github/workflows/publish.yml` pushes a multi-arch image to that registry (amd64 + arm64), then cosign-signs the digest keylessly. Building from a checkout still works with Compose or `docker build`.
+For this edition, [build from the checkout with Compose](#local-try-compose) or run `docker build -t ghcr.io/bketelsen/stageflow:local .`. No registry image has been published for this edition. The registry examples below describe the image naming and signing process for a future release.
 
 See also [Data directory](data-directory.md), [CLI reference](cli-reference.md), and [MCP](mcp.md) (including [CLI-only capabilities](mcp.md#cli-only-capabilities-decision-table) and [docker exec commands](#cli-via-docker-exec) below).
 
@@ -151,7 +151,7 @@ Mandatory bar: `GET /livez` → 200. Optional stretch flags: `--readyz`, `--chec
 
 ## Pull and run (GHCR) {#pull-and-run-ghcr}
 
-Published image: **`ghcr.io/tejasghutukade/stageflow`**. This is the recommended way to run Stageflow. Tags per release: semver `x.y.z` and major.minor `x.y` (same digest). The current minor tag is `0.73` (`0.73.39` is that exact release).
+Use this section only once a release has been published. Check available tags before pulling an image.
 This starts the console on this machine. The `stageflow-data` volume keeps providers and pipelines you save in the console. Pass `sf ui` because the image command is `sf mcp`. This command does not mount the Docker socket, so stage file tools run in the Stageflow container. [Compose from a checkout](#local-try-compose) is what turns the stage sandbox on.
 
 ```bash
@@ -159,7 +159,7 @@ docker run --rm --name stageflow \
   -e STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1 \
   -p 127.0.0.1:3847:3847 \
   -v stageflow-data:/data \
-  ghcr.io/tejasghutukade/stageflow:0.73 \  sf ui
+  ghcr.io/bketelsen/stageflow:0.73 sf ui
 ```
 
 Open [http://127.0.0.1:3847](http://127.0.0.1:3847). The published port stays on `127.0.0.1`. The process inside the container binds `0.0.0.0`, so `STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1` lets it start with no control token. That is safe only while the port is published on `127.0.0.1`: keep `-p 127.0.0.1:3847:3847`, never `-p 3847:3847`. To require a token instead, replace that line with `-e STAGEFLOW_REQUIRE_CONTROL_TOKEN=1` (see [Turn on the control token](#turn-on-the-control-token)).
@@ -171,10 +171,10 @@ Prefer a digest pin and a control token when the port is not limited to this mac
 ```bash
 export STAGEFLOW_CONTROL_TOKEN="$(openssl rand -hex 32)"
 # Prefer digest after pull, or pin directly:
-#   docker pull ghcr.io/tejasghutukade/stageflow@sha256:<digest>
-docker pull ghcr.io/tejasghutukade/stageflow:x.y.z
-DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/tejasghutukade/stageflow:x.y.z)"
-# DIGEST looks like ghcr.io/tejasghutukade/stageflow@sha256:…
+#   docker pull ghcr.io/bketelsen/stageflow@sha256:<digest>
+docker pull ghcr.io/bketelsen/stageflow:x.y.z
+DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/bketelsen/stageflow:x.y.z)"
+# DIGEST looks like ghcr.io/bketelsen/stageflow@sha256:…
 docker run --rm \
   -e STAGEFLOW_HOME=/data \
   -e STAGEFLOW_CREDENTIAL_HOME=/data \
@@ -190,14 +190,14 @@ The published image already sets `STAGEFLOW_HOME` and `STAGEFLOW_CREDENTIAL_HOME
 
 Verify cosign attestations with the [snippet below](#provenance). Prefer digest pins (`@sha256:…`) over floating tags for production.
 
-To use a published image with the shipped compose file instead of a local build, set `image: ghcr.io/tejasghutukade/stageflow:x.y.z` (or a digest) and omit or skip `build:`.
+To use a published image with the shipped compose file instead of a local build, set `image: ghcr.io/bketelsen/stageflow:x.y.z` (or a digest) and omit or skip `build:`.
 
 ## Derived images
 
 The base image does **not** install `gh` or other pipeline-specific CLIs. When a catalog’s `requires:` needs extra tools, derive:
 
 ```dockerfile
-FROM ghcr.io/tejasghutukade/stageflow:x.y.z
+FROM ghcr.io/bketelsen/stageflow:x.y.z
 USER root
 RUN apt-get update \
   && apt-get install -y --no-install-recommends <your-tools> \
@@ -223,7 +223,7 @@ Build the browser image on top of it:
 docker build -f docker/Dockerfile.browser --build-arg BASE_IMAGE=stageflow:local -t stageflow:browser .
 ```
 
-To extend a published release instead, pass `--build-arg BASE_IMAGE=ghcr.io/tejasghutukade/stageflow@sha256:<digest>`. Override `--build-arg AGENT_BROWSER_VERSION=...` only if you have verified another version.
+To extend a published release instead, pass `--build-arg BASE_IMAGE=ghcr.io/bketelsen/stageflow@sha256:<digest>`. Override `--build-arg AGENT_BROWSER_VERSION=...` only if you have verified another version.
 
 Put the Host launch options in the Host config, not in pipeline YAML and not in env (the Host rejects unknown `STAGEFLOW_*` vars and ignores `AGENT_BROWSER_*`). Copy [`docker/browser.config.example.yaml`](../docker/browser.config.example.yaml) to `/data/config.yaml`:
 
@@ -384,11 +384,11 @@ When the console detects a newer release on a Docker install, **Settings → Upd
 **Update (after taking a backup):**
 
 ```bash
-docker pull ghcr.io/tejasghutukade/stageflow:x.y.z
+docker pull ghcr.io/bketelsen/stageflow:x.y.z
 docker compose pull && docker compose up -d
 ```
 
-If you use `docker run` instead of Compose, restart with the same ports, volumes, and environment, pointing at `ghcr.io/tejasghutukade/stageflow:x.y.z` (for example `sf ui` as the command). The console copies a full `docker run` example with the pinned tag.
+If you use `docker run` instead of Compose, restart with the same ports, volumes, and environment, pointing at `ghcr.io/bketelsen/stageflow:x.y.z` (for example `sf ui` as the command). The console copies a full `docker run` example with the pinned tag.
 
 **Minor tags (`x.y`).** Releases are tagged `x.y.z` and `x.y` (same digest). The update panel explains whether re-pulling your current minor tag is enough for a patch, or whether a minor release needs a new tag (for example moving from `:0.70` to `:0.71`).
 
@@ -397,7 +397,7 @@ If you use `docker run` instead of Compose, restart with the same ports, volumes
 **Rollback:**
 
 ```bash
-docker pull ghcr.io/tejasghutukade/stageflow:x.y.z
+docker pull ghcr.io/bketelsen/stageflow:x.y.z
 docker compose pull && docker compose up -d
 sf restore <backup>
 ```
@@ -412,7 +412,7 @@ Patch releases: interchangeable store-wise when schema is unchanged. Minor: upgr
 
 | OCI label | Value |
 |---|---|
-| `org.opencontainers.image.source` | `https://github.com/tejasghutukade/stageflow` |
+| `org.opencontainers.image.source` | `https://github.com/bketelsen/stageflow` |
 | `org.opencontainers.image.revision` | `${{ github.sha }}` — **identical to `STAGEFLOW_BUILD_SHA`** |
 | `org.opencontainers.image.version` | `package.json` version |
 | `org.opencontainers.image.created` | RFC 3339 build time |
@@ -434,9 +434,9 @@ Buildx also emits provenance and SBOM (`--provenance=true --sbom=true`). Cosign 
 # Resolve digest from a tag, or paste the sha256 from the Actions log / GHCR UI:
 DIGEST=sha256:<digest>
 cosign verify \
-  --certificate-identity-regexp '^https://github\.com/tejasghutukade/stageflow/' \
+  --certificate-identity-regexp '^https://github\.com/bketelsen/stageflow/' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  "ghcr.io/tejasghutukade/stageflow@${DIGEST}"
+  "ghcr.io/bketelsen/stageflow@${DIGEST}"
 ```
 
 ## Egress threat model (report-only)
@@ -452,7 +452,7 @@ Documentation only — **not** a shipped root file. Do not replace [`docker-comp
 ```yaml
 services:
   stageflow:
-    image: ghcr.io/tejasghutukade/stageflow@sha256:<digest>
+    image: ghcr.io/bketelsen/stageflow@sha256:<digest>
     networks: [internal]
     environment:
       STAGEFLOW_HOME: /data
