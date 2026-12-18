@@ -163,3 +163,18 @@ After clarifying the binding fields we repeated both requests on a fresh install
 For the following Sunday we made the generated formatter throw in the test project. The Host marked the four-row snapshot stale and set a retry two minutes later. We restored the original file and added another open finding. The automatic retry showed four open and one deferred, cleared the error and advanced the timer by a week. The conversation still had two turns.
 
 The Host build, typecheck and 616 focused tests across 44 files passed in Incus. The [walkthrough](../../examples/frosty/README.md#build-a-live-report-in-chat) uses local grants. The sharing example still exports only the preconfigured overview. This trial exercises a read-only refresh. It does not establish single delivery for jobs with external effects.
+
+## Restoring a decision
+
+We installed Frosty in a second registered project in a fresh Incus VM and seeded three synthetic findings. We asked Qwen to defer Alpha until the next release while waiting for the new runner. Frosty added the `reason` and `revisit` columns, updated Alpha and published the backlog.
+
+With the Host running and the VM network disconnected we ran `sf backup --no-credentials` and `sf archive`. We then changed Alpha to open, replaced its reason and changed its evidence from log 1 to log 4. We stopped the Host before each restore.
+
+| Restore | Result |
+|---|---|
+| Backup over the edited home | The earlier decision replaced the edit. The previous database remained alongside the restored one with a pre-restore suffix. |
+| Archive into an empty Stageflow home | All three rows and both new columns came back. We supplied the local model configuration separately. |
+
+We checked the table over MCP after each restart. In each case we then connected Qwen for a fresh conversation. Asked for Alpha's saved disposition, Frosty read the table and answered “deferred”, “log 1”, “waiting for the new runner” and “next release”. Neither lookup wrote data.
+
+The registered project itself stayed at its original path with the same owner. Keep the project files separately. The [backup and restore guide](../data-directory.md#back-up-archive-or-export) explains how paths affect recovery and which files contain private data.

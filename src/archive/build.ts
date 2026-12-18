@@ -10,6 +10,8 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGzip } from "node:zlib";
 import Database from "better-sqlite3";
+import { isTableDatabase } from "../tables/rules.js";
+import { snapshotTableDatabase } from "../tables/sqliteStore.js";
 import { removeIdentitySecrets } from "../identity/archiveCopy.js";
 import { PACKAGE_VERSION } from "../package-meta.js";
 import { globalStageflowHome } from "../project/globalHome.js";
@@ -152,6 +154,16 @@ export async function planArchive(homeDir: string, options: { includeSecrets: bo
     }
     const found = await lstatOrGone(absolute);
     if (!found) return;
+    if (relative === "tables" || relative.startsWith("tables/")) {
+      if (relative === "tables" && found.isDirectory()) {
+        for (const child of await listDir(absolute)) await visit(`tables/${child}`, path.join(absolute, child));
+      } else if (isTableDatabase(relative) && found.isFile()) {
+        entries.push({ name: relative, kind: "database", source: absolute });
+      } else {
+        leftOut.push({ path: relative, reason: "not a project table database" });
+      }
+      return;
+    }
     const rule = ruleFor(found.isDirectory() ? `${relative}/` : relative) ?? ruleFor(relative);
     if (rule === undefined) {
       if (found.isDirectory() && ruleMentions(relative)) {
@@ -236,11 +248,10 @@ async function planRuns(store: BuildArchiveOptions["store"], homeDir: string, en
 
 const IDENTITY_DB = "identity/consumer-identity.db";
 
-function vacuumInto(source: string, dest: string): number {
+function vacuumInto(source: string, dest: string): void {
   const db = new Database(source, { fileMustExist: true });
   try {
     db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
-    return db.pragma("user_version", { simple: true }) as number;
   } finally {
     db.close();
   }
@@ -338,13 +349,14 @@ export async function buildArchive(options: BuildArchiveOptions): Promise<Archiv
     for (const entry of entries) {
       if (entry.kind === "database") {
         const dest = path.join(staging, `${files.count}.db`);
-        let version: number;
         if (entry.name === "state.db") {
-          version = (await options.store.snapshotInto(dest)).userVersion;
+          const version = (await options.store.snapshotInto(dest)).userVersion;
           verifyDbSnapshot(dest, version);
           schemaVersion = version;
+        } else if (isTableDatabase(entry.name)) {
+          await snapshotTableDatabase(entry.source, dest);
         } else {
-          version = vacuumInto(entry.source, dest);
+          vacuumInto(entry.source, dest);
         }
         // The identity database keeps sign-in client secrets and refresh tokens in its rows; they follow the secret rule.
         const scrubbed = entry.name === IDENTITY_DB && !includeSecrets && removeIdentitySecrets(dest);

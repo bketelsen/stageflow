@@ -31,10 +31,13 @@ import { CURRENT_SCHEMA_VERSION } from "./sqlite/migrations/index.js";
 import { StoreSchemaError } from "./sqlite/storeSchemaError.js";
 import { assertStoreQuickCheck } from "./sqlite/applyStorePragmas.js";
 import {
+  sha256FileAsync,
   verifyPublishedArtifactIntegrityAfterRestore,
   type RestoreIntegrityFinding,
 } from "../artifacts/storeInventory.js";
 import { ensureArtifactSearchIndex } from "../artifacts/search.js";
+import { isTableDatabase } from "../tables/rules.js";
+import { verifyTableDatabase } from "../tables/sqliteStore.js";
 import { verifyDbSnapshot } from "./backup.js";
 import { acquireHostLock, HostLockError, type HostLock } from "../server/hostLock.js";
 import {
@@ -80,6 +83,7 @@ export type RestoreManifest = {
   stageflow_version?: string;
   schema_version?: number;
   contents?: string[];
+  table_files?: Record<string, string>;
   credentials_included?: boolean;
   a2a_artifacts_included?: boolean;
   fingerprint_skew?: boolean;
@@ -105,6 +109,7 @@ const ALLOWED_TOP_LEVEL = new Set([
 ]);
 
 function isAllowedRestoreMember(name: string): boolean {
+  if (isTableDatabase(name)) return true;
   if (ALLOWED_TOP_LEVEL.has(name)) return true;
   if (name.startsWith("artifacts/")) return true;
   return false;
@@ -258,6 +263,14 @@ function parseUstarMembers(tarPath: string, destDir: string): string[] {
   return written;
 }
 
+export function verifyTableSnapshot(file: string): void {
+  try {
+    verifyTableDatabase(file);
+  } catch {
+    throw new RestoreError("restore_verify_failed: invalid project table database", "restore_verify_failed");
+  }
+}
+
 export async function extractVerifiedArchive(
   archivePath: string,
 ): Promise<VerifiedRestoreArchive> {
@@ -276,7 +289,7 @@ export async function extractVerifiedArchive(
         }
         throw cause;
       }
-      parseUstarMembers(tarPath, stagingDir);
+      const tables = parseUstarMembers(tarPath, stagingDir).filter(isTableDatabase);
       dbPath = path.join(stagingDir, "state.db");
       const manifestFile = path.join(stagingDir, "manifest.json");
       if (existsSync(manifestFile)) {
@@ -285,6 +298,17 @@ export async function extractVerifiedArchive(
         } catch {
           throw new RestoreError("restore_invalid_archive: manifest.json is not valid JSON", "restore_invalid_archive");
         }
+      }
+      const files = manifest?.table_files ?? {};
+      if (Object.keys(files).length !== tables.length || (tables.length > 0) !== !!manifest?.contents?.includes("tables")) {
+        throw new RestoreError("restore_verify_failed: project table inventory mismatch", "restore_verify_failed");
+      }
+      for (const name of tables) {
+        const file = path.join(stagingDir, name);
+        if (files[name] !== await sha256FileAsync(file)) {
+          throw new RestoreError("restore_verify_failed: project table checksum mismatch", "restore_verify_failed");
+        }
+        verifyTableSnapshot(file);
       }
     } else {
       const copied = path.join(stagingDir, "state.db");
@@ -415,6 +439,8 @@ function moveAsideTriplet(homeDir: string, stamp: string): () => void {
     moved.push([from, to]);
   }
   return () => {
+    // The destination may have had tables but no state.db before this restore.
+    rmSync(path.join(homeDir, "state.db"), { force: true });
     for (const [from, to] of moved.reverse()) {
       if (existsSync(from)) rmSync(from, { force: true });
       renameSync(to, from);
@@ -637,8 +663,13 @@ export async function applyRestoreArchive(options: {
 
     try {
     withExclusiveStoreLock(homeDir, () => {
-      const rollbackDb = moveAsideTriplet(homeDir, stamp);
+      const undoTables: Array<() => void> = [];
+      let rollbackDb: (() => void) | undefined;
       try {
+      for (const name of Object.keys(verified.manifest?.table_files ?? {})) {
+        archives.placeTableSnapshot(homeDir, verified.stagingDir, name, stamp, undoTables);
+      }
+      rollbackDb = moveAsideTriplet(homeDir, stamp);
       const destDb = path.join(homeDir, "state.db");
       copyFileSync(verified.dbPath, destDb);
       assertNoSidecars(destDb);
@@ -690,7 +721,10 @@ export async function applyRestoreArchive(options: {
       }
       } catch (error) {
         try {
-          rollbackDb();
+          for (const undo of undoTables.reverse()) {
+            try { undo(); } catch { /* keep restoring the remaining databases */ }
+          }
+          rollbackDb?.();
         } catch (rollbackError) {
           const detail = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
           throw new RestoreError(

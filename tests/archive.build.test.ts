@@ -101,7 +101,7 @@ describe("buildArchive", () => {
     const leftOut = new Map(manifest.left_out.map((item) => [item.path, item.reason]));
     for (const secret of ["agent/", "secrets/", "channel-secrets.json", "identity-secrets.json"]) expect(leftOut.get(secret), secret).toMatch(/secrets are included only on request/);
     expect(leftOut.get("unknown-new-thing/")).toBe("not in the archive inventory");
-    expect(leftOut.get("tables/")).toMatch(/pilot project tables/);
+    expect(leftOut.get("tables/example.db")).toMatch(/not a project table database/);
     expect(leftOut.has("eval-engine/")).toBe(true);
     expect(statSync(result.path).mode & 0o777).toBe(0o600);
   });

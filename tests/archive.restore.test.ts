@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { LOCAL_OWNER } from "../src/owner/ownerScope.js";
+import { SqliteTableStore } from "../src/tables/sqliteStore.js";
+import { LOCAL_OWNER, ownerScope } from "../src/owner/ownerScope.js";
 import { createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -128,6 +129,131 @@ async function archiveOf(options: { secrets?: boolean } = {}): Promise<{ archive
   const result = await buildArchive({ store: runsFor(store, home), homeDir: home, includeSecrets: options.secrets === true });
   return { archive: result.path, home, store };
 }
+
+describe.each(["backup", "archive"])("project tables in sf %s", (format) => {
+  const save = (home: string, store: RunStore) => format === "backup"
+    ? createBackup({ store, homeDir: home, noCredentials: true, noArtifacts: true })
+    : buildArchive({ store: runsFor(store, home), homeDir: home });
+  const table = "findings";
+  const write = (status: string) => ({
+    table, columns: { status: "string" as const }, rows: [{ key: "alpha", set: { status } }],
+  });
+
+  it("restores committed WAL data and schema by owner and project, leaving other files alone", async () => {
+    const { home, store } = await makeHome();
+    const project = await emptyHome();
+    const other = ownerScope("another");
+    const source = new SqliteTableStore(home);
+    await source.write(LOCAL_OWNER, project, write("open"));
+    const dir = path.join(home, "tables");
+    const name = readdirSync(dir)[0]!;
+    const db = new Database(path.join(dir, name));
+    let archivePath: string;
+    try {
+      db.pragma("journal_mode = WAL");
+      db.exec("BEGIN; SELECT * FROM records");
+      await source.write(LOCAL_OWNER, project, {
+        table, columns: { reason: "string" }, rows: [{ key: "alpha", set: { status: "deferred", reason: "new runner" } }],
+      });
+      expect(statSync(path.join(dir, name + "-wal")).size).toBeGreaterThan(0);
+      await source.write(other, project, write("separate"));
+      put(home, "tables/notes.txt", "private");
+      symlinkSync(name, path.join(dir, "a".repeat(64) + ".db"));
+      archivePath = (await save(home, store)).path;
+    } finally {
+      db.close();
+    }
+    const target = await emptyHome();
+    const dest = new SqliteTableStore(target);
+    await dest.write(LOCAL_OWNER, project, write("later"));
+    await dest.write(LOCAL_OWNER, target, write("unrelated"));
+    for (const suffix of ["-wal", "-shm", "-journal"]) put(target, "tables/" + name + suffix, "old");
+    const result = await applyRestoreArchive({ artifactOwner: LOCAL_OWNER, archivePath, homeDir: target, probe: down });
+    const restored = path.join(target, "tables", name);
+    expect(statSync(restored).mode & 0o777).toBe(0o600);
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+      expect(existsSync(restored + suffix + ".pre-restore-" + result.pre_restore_stamp)).toBe(true);
+    }
+    expect(existsSync(path.join(target, "tables/notes.txt"))).toBe(false);
+    expect(existsSync(path.join(target, "tables", "a".repeat(64) + ".db"))).toBe(false);
+    expect(await dest.read(LOCAL_OWNER, project, { table })).toMatchObject({
+      columns: { status: "string", reason: "string" },
+      rows: [{ key: "alpha", values: { status: "deferred", reason: "new runner" } }],
+    });
+    expect(await dest.read(other, project, { table })).toMatchObject({ rows: [{ values: { status: "separate" } }] });
+    expect(await dest.read(LOCAL_OWNER, target, { table })).toMatchObject({ rows: [{ values: { status: "unrelated" } }] });
+  });
+
+  it("preserves existing tables when the input contains no table databases", async () => {
+    const { home, store } = await makeHome();
+    const target = await emptyHome();
+    const dest = new SqliteTableStore(target);
+    await dest.write(LOCAL_OWNER, home, write("keep"));
+    const input = await save(home, store);
+    await applyRestoreArchive({ artifactOwner: LOCAL_OWNER, archivePath: input.path, homeDir: target, probe: down });
+    if (format === "backup") {
+      await new SqliteTableStore(home).write(LOCAL_OWNER, home, write("ignored"));
+      const db = await createBackup({ store, homeDir: home, dbOnly: true });
+      expect(db.contents).toEqual(["state.db"]);
+      await applyRestoreArchive({ artifactOwner: LOCAL_OWNER, archivePath: db.path, homeDir: target, probe: down });
+    }
+    expect(await dest.read(LOCAL_OWNER, home, { table })).toMatchObject({ rows: [{ values: { status: "keep" } }] });
+  });
+
+  it("puts the old table back when a later file cannot be restored", async () => {
+    const { home, store } = await makeHome();
+    const target = await emptyHome();
+    const dest = new SqliteTableStore(target);
+    await new SqliteTableStore(home).write(LOCAL_OWNER, home, write("saved"));
+    await dest.write(LOCAL_OWNER, home, write("keep"));
+    if (format === "backup") {
+      put(home, "settings.json", "{}");
+      mkdirSync(path.join(target, "settings.json"));
+    } else {
+      put(home, "workspace/stageflow.yaml", "version: 1");
+      put(target, "workspace", "occupied");
+    }
+    const archivePath = (await save(home, store)).path;
+    await expect(applyRestoreArchive({ artifactOwner: LOCAL_OWNER, archivePath, homeDir: target, probe: down })).rejects.toThrow();
+    expect(await dest.read(LOCAL_OWNER, home, { table })).toMatchObject({ rows: [{ values: { status: "keep" } }] });
+    expect(readdirSync(path.join(target, "tables"))).toHaveLength(1);
+    expect(existsSync(path.join(target, "state.db"))).toBe(false);
+  });
+
+  it("leaves the destination intact if the tables directory is a link", async () => {
+    const { home, store } = await makeHome();
+    const target = await emptyHome();
+    const outside = await emptyHome();
+    symlinkSync(outside, path.join(target, "tables"));
+    await new SqliteTableStore(home).write(LOCAL_OWNER, home, write("saved"));
+    const archivePath = (await save(home, store)).path;
+    await expect(applyRestoreArchive({ artifactOwner: LOCAL_OWNER, archivePath, homeDir: target, probe: down }))
+      .rejects.toMatchObject({ code: "restore_unsafe_member" });
+    expect(readdirSync(outside)).toEqual([]);
+    expect(existsSync(path.join(target, "state.db"))).toBe(false);
+  });
+
+  it("refuses a missing or damaged snapshot before changing the destination", async () => {
+    const { home, store } = await makeHome();
+    const target = await emptyHome();
+    const dest = new SqliteTableStore(target);
+    await new SqliteTableStore(home).write(LOCAL_OWNER, home, write("saved"));
+    await dest.write(LOCAL_OWNER, home, write("keep"));
+    const saved = await save(home, store);
+    for (const drop of [true, false]) {
+      const archivePath = await rewrite(saved.path, (entries) => {
+        const index = entries.findIndex((e) => e.name.startsWith("tables/"));
+        expect(index).toBeGreaterThan(0);
+        if (drop) entries.splice(index, 1);
+        else entries[index]!.data.fill(0);
+      });
+      await expect(applyRestoreArchive({ artifactOwner: LOCAL_OWNER, archivePath, homeDir: target, probe: down }))
+        .rejects.toMatchObject({ code: "restore_verify_failed" });
+      expect(existsSync(path.join(target, "state.db"))).toBe(false);
+      expect(await dest.read(LOCAL_OWNER, home, { table })).toMatchObject({ rows: [{ values: { status: "keep" } }] });
+    }
+  });
+});
 
 describe("restoring an sf archive", () => {
   it("round trip: a fresh home gets back every file it was given, byte for byte", async () => {

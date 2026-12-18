@@ -11,7 +11,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createGzip } from "node:zlib";
@@ -23,7 +23,9 @@ import { globalCredentialRoot, globalStageflowHome } from "../project/globalHome
 import { isUsableAuthFile } from "../runtime/credentialBinding.js";
 import { readFilesystemSize } from "./diskUsage.js";
 import type { RunStore } from "./port.js";
-import { collectPublishedArtifactBackupMembers } from "../artifacts/storeInventory.js";
+import { isTableDatabase } from "../tables/rules.js";
+import { snapshotTableDatabase } from "../tables/sqliteStore.js";
+import { collectPublishedArtifactBackupMembers, sha256FileAsync } from "../artifacts/storeInventory.js";
 import { isInsideDir } from "./workspaceLayout.js";
 import { defineErrorTag } from "../effect/errorTag.js";
 
@@ -58,6 +60,7 @@ export type BackupContentsFlag =
   | "state.db"
   | "settings.json"
   | "agent/auth.json"
+  | "tables"
   | "artifacts"
   | "a2a-artifacts"
   | "manifest.json"
@@ -72,6 +75,7 @@ export type BackupManifest = {
   credentials_included: boolean;
   a2a_artifacts_included: boolean;
   artifacts_included: boolean;
+  table_files?: Record<string, string>;
   settings_fingerprint_before: string | null;
   settings_fingerprint_after: string | null;
   auth_fingerprint_before: string | null;
@@ -361,6 +365,20 @@ export async function createBackup(
       { name: "state.db", filePath: snapshotPath, mode: 0o600 },
     ];
 
+    const tableFiles: Record<string, string> = {};
+    const tableDir = path.join(homeDir, "tables");
+    if (existsSync(tableDir) && (await lstat(tableDir)).isDirectory()) {
+      for (const entry of await readdir(tableDir, { withFileTypes: true })) {
+        const name = `tables/${entry.name}`;
+        if (!entry.isFile() || !isTableDatabase(name)) continue;
+        const filePath = path.join(staging, entry.name);
+        await snapshotTableDatabase(path.join(tableDir, entry.name), filePath);
+        tableFiles[name] = await sha256FileAsync(filePath);
+        members.push({ name, filePath, mode: 0o600 });
+      }
+      if (Object.keys(tableFiles).length) contents.push("tables");
+    }
+
     if (existsSync(settingsPath)) {
       const stagedSettings = path.join(staging, "settings.json");
       copyFileSync(settingsPath, stagedSettings);
@@ -424,6 +442,7 @@ export async function createBackup(
       db_only: false,
       credentials_included: includeAuth,
       a2a_artifacts_included: includeA2a,
+      ...(contents.includes("tables") ? { table_files: tableFiles } : {}),
       artifacts_included: includeArtifacts && contents.includes("artifacts"),
       settings_fingerprint_before: settingsBefore,
       settings_fingerprint_after: settingsAfter,

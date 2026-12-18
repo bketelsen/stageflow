@@ -58,6 +58,27 @@ function patch(db: Database.Database, input: TableWrite) {
   return counts;
 }
 
+export function verifyTableDatabase(file: string): void {
+  const db = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    if (db.pragma("quick_check", { simple: true }) !== "ok") throw new TableError("Table database failed quick_check.");
+    db.prepare("SELECT name, columns_json FROM tables LIMIT 0");
+    db.prepare("SELECT name, key, data FROM records LIMIT 0");
+  } finally {
+    db.close();
+  }
+}
+
+export async function snapshotTableDatabase(source: string, dest: string): Promise<void> {
+  const db = new Database(source, { readonly: true, fileMustExist: true });
+  try {
+    await db.backup(dest);
+  } finally {
+    db.close();
+  }
+  verifyTableDatabase(dest);
+}
+
 export class SqliteTableStore implements TableStore {
   constructor(private readonly home: string) {}
 

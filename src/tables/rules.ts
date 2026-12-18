@@ -1,5 +1,9 @@
 import { TableError, TableNotFoundError, type TableColumns, type TableFields, type TableRead, type TableResult, type TableWrite } from "./storePort.js";
 
+export function isTableDatabase(name: string): boolean {
+  return /^tables\/[a-f0-9]{64}\.db$/.test(name);
+}
+
 export const TABLE_PAGE_SIZE = 200;
 const MAX_ROW_BYTES = 32 * 1024;
 

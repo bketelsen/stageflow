@@ -7,7 +7,8 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { PACKAGE_VERSION } from "../package-meta.js";
 import { readFilesystemSize } from "../runstore/diskUsage.js";
-import { RestoreError } from "../runstore/restore.js";
+import { isTableDatabase } from "../tables/rules.js";
+import { RestoreError, verifyTableSnapshot } from "../runstore/restore.js";
 import { assertStoreQuickCheck } from "../runstore/sqlite/applyStorePragmas.js";
 import { CURRENT_SCHEMA_VERSION } from "../runstore/sqlite/migrations/index.js";
 import { ARCHIVE_MARKER, ARCHIVE_VERSION, type ArchiveManifest } from "./build.js";
@@ -122,6 +123,9 @@ export async function scanArchive(archivePath: string, options: ScanOptions = {}
     if (entry.kind === "other") throw new RestoreError(`restore_unsafe_member: ${entry.name} is not a plain file, folder or symbolic link`, "restore_unsafe_member");
     const name = entry.kind === "directory" ? entry.name.replace(/\/$/, "") : entry.name;
     assertAllowedName(name);
+    if (name === "tables" || (name.startsWith("tables/") && (entry.kind !== "file" || !isTableDatabase(name)))) {
+      throw new RestoreError(`restore_unsafe_member: ${name}`, "restore_unsafe_member");
+    }
     if (first) {
       first = false;
       if (name !== ARCHIVE_MARKER || entry.kind !== "file") throw new RestoreError("restore_verify_failed: not an sf archive (no marker as the first member)", "restore_verify_failed");
@@ -253,6 +257,9 @@ export async function stageArchive(archivePath: string, stagingDir: string, opti
   const stateDb = path.join(stagingDir, "state.db");
   if (!existsSync(stateDb)) throw new RestoreError("restore_verify_failed: archive has no state.db", "restore_verify_failed");
   const schemaVersion = verifyStoreFile(stateDb);
+  for (const name of scanned.staged.keys()) {
+    if (isTableDatabase(name)) verifyTableSnapshot(path.join(stagingDir, name));
+  }
   return { ...scanned, stagingDir, schemaVersion };
 }
 
@@ -286,6 +293,29 @@ function moveFile(from: string, to: string): void {
     copyFileSync(from, to);
     unlinkSync(from);
   }
+}
+
+/** Both formats replace only the databases they carry. Old SQLite journals belong to the old file. */
+export function placeTableSnapshot(home: string, staging: string, name: string, stamp: string, undo: Array<() => void>): void {
+  const dir = path.join(home, "tables");
+  if (!isTableDatabase(name) || isLink(dir)) {
+    throw new RestoreError(`restore_unsafe_member: ${name}`, "restore_unsafe_member");
+  }
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { mode: 0o700 });
+    undo.push(() => rmdirSync(dir));
+  }
+  const dest = path.join(home, name);
+  for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+    const from = dest + suffix;
+    if (!existsSync(from) && !isLink(from)) continue;
+    const aside = `${from}.pre-restore-${stamp}`;
+    renameSync(from, aside);
+    undo.push(() => renameSync(aside, from));
+  }
+  undo.push(() => rmSync(dest, { force: true }));
+  moveFile(path.join(staging, name), dest);
+  chmodSync(dest, 0o600);
 }
 
 type Plan = {
@@ -372,6 +402,11 @@ export function applyStagedArchive(options: {
   };
 
   const place = (name: string): void => {
+    if (isTableDatabase(name)) {
+      placeTableSnapshot(homeDir, staged.stagingDir, name, stamp, undo);
+      result.files_restored += 1;
+      return;
+    }
     const dest = path.join(homeDir, ...name.split("/"));
     const kind = ruleFor(name)?.kind;
     const secret = kind === "secret";

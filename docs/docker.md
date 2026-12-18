@@ -316,6 +316,7 @@ STAGEFLOW_DOCKER_SMOKE=1 npx vitest run tests/docker.containerBrowserHost.smoke.
 | `state.db` (+ `-wal`, `-shm`) | **Irreplaceable** | Every run, stage, envelope, event, verification record, and A2A rows. Only ever copy via `sf backup`. |
 | `agent/auth.json` | **Irreplaceable** | Operator auth file. The image sets `STAGEFLOW_CREDENTIAL_HOME` to this data directory. |
 | `settings.json` | **Irreplaceable** | Concurrency and credential-source choice. |
+| `tables/` | **Irreplaceable** | Project table schemas and rows. Both `sf backup` and `sf archive` include them. Keep the same owner and project path inside the container when restoring. |
 | `connections.yaml`, `channel-secrets.json` | **Irreplaceable** | [Channel](channels.md) connections and the secrets typed into the console. Not covered by `sf backup`; [`sf archive`](cli-reference.md#sf-archive) copies them (secrets only with `--include-secrets`), or copy them yourself and keep the secrets file private (`0600`). |
 | `memories/` | **Irreplaceable** | [Memory](yaml-catalog.md#memories) pages created in the console. Not covered by `sf backup`; included in [`sf archive`](cli-reference.md#sf-archive), or copy the directory yourself. |
 | `mcp/.mcp.json`, `secrets/mcp-secrets.json` | **Irreplaceable** | Servers and tokens added in Settings → Project MCP. Not covered by `sf backup`; [`sf archive`](cli-reference.md#sf-archive) copies them (secrets only with `--include-secrets`), or copy them yourself and keep the secrets file private (`0600`). |
