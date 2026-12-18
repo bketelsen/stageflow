@@ -263,9 +263,9 @@ function parseUstarMembers(tarPath: string, destDir: string): string[] {
   return written;
 }
 
-export function verifyTableSnapshot(file: string): void {
+export async function verifyTableSnapshot(file: string): Promise<void> {
   try {
-    verifyTableDatabase(file);
+    await verifyTableDatabase(file);
   } catch {
     throw new RestoreError("restore_verify_failed: invalid project table database", "restore_verify_failed");
   }
@@ -308,7 +308,7 @@ export async function extractVerifiedArchive(
         if (files[name] !== await sha256FileAsync(file)) {
           throw new RestoreError("restore_verify_failed: project table checksum mismatch", "restore_verify_failed");
         }
-        verifyTableSnapshot(file);
+        await verifyTableSnapshot(file);
       }
     } else {
       const copied = path.join(stagingDir, "state.db");

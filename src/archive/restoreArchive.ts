@@ -258,7 +258,7 @@ export async function stageArchive(archivePath: string, stagingDir: string, opti
   if (!existsSync(stateDb)) throw new RestoreError("restore_verify_failed: archive has no state.db", "restore_verify_failed");
   const schemaVersion = verifyStoreFile(stateDb);
   for (const name of scanned.staged.keys()) {
-    if (isTableDatabase(name)) verifyTableSnapshot(path.join(stagingDir, name));
+    if (isTableDatabase(name)) await verifyTableSnapshot(path.join(stagingDir, name));
   }
   return { ...scanned, stagingDir, schemaVersion };
 }

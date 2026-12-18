@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import Database from "better-sqlite3";
 import type { OwnerScope } from "../owner/ownerScope.js";
 import { pageSize, prepareWrite, readColumns, readRows, tableNames, TABLE_PAGE_SIZE } from "./rules.js";
@@ -58,15 +59,18 @@ function patch(db: Database.Database, input: TableWrite) {
   return counts;
 }
 
-export function verifyTableDatabase(file: string): void {
-  const db = new Database(file, { readonly: true, fileMustExist: true });
-  try {
-    if (db.pragma("quick_check", { simple: true }) !== "ok") throw new TableError("Table database failed quick_check.");
-    db.prepare("SELECT name, columns_json FROM tables LIMIT 0");
-    db.prepare("SELECT name, key, data FROM records LIMIT 0");
-  } finally {
-    db.close();
-  }
+// quick_check scans the whole snapshot. Keep that work off the Host event loop.
+export function verifyTableDatabase(file: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL("../runstore/sqlite/verifyTable.mjs", import.meta.url), {
+      workerData: file, execArgv: [],
+    });
+    worker.once("error", reject);
+    worker.once("exit", (code) => {
+      if (code === 0) resolve();
+      else reject(new TableError("Table database verification failed."));
+    });
+  });
 }
 
 export async function snapshotTableDatabase(source: string, dest: string): Promise<void> {
@@ -76,7 +80,7 @@ export async function snapshotTableDatabase(source: string, dest: string): Promi
   } finally {
     db.close();
   }
-  verifyTableDatabase(dest);
+  await verifyTableDatabase(dest);
 }
 
 export class SqliteTableStore implements TableStore {

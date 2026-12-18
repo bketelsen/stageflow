@@ -389,6 +389,8 @@ describe("sf update apply and rollback", () => {
       resetGlobalStageflowHomeForTests();
       const home = globalStageflowHome();
       mkdirSync(home, { recursive: true });
+      mkdirSync(path.join(home, "tables"));
+      writeFileSync(path.join(home, "tables", "a".repeat(64) + ".db"), "not an updater database");
       const identity = path.join(home, "identity", "consumer-identity.db");
       mkdirSync(path.dirname(identity), { recursive: true });
       const db = new Database(identity);
@@ -418,6 +420,7 @@ describe("sf update apply and rollback", () => {
       expect(journals[0]?.outcome?.status).toBe("succeeded");
       expect(journals[0]?.backupPath && existsSync(journals[0].backupPath)).toBe(true);
       const archive = gunzipSync(readFileSync(journals[0]?.backupPath ?? ""));
+      expect(archive.includes(Buffer.from("tables/"))).toBe(false);
       expect(archive.includes(Buffer.from("identity/consumer-identity.db"))).toBe(true);
       expect(existsSync(path.join(home, "update.lock"))).toBe(false);
     });

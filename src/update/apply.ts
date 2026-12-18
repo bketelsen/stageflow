@@ -231,6 +231,7 @@ export class UpdateApplyController {
         outPath: backupPath,
         noCredentials: true,
         noArtifacts: true,
+        noTables: true,
         includeMigratedDatabases: true,
         now: () => new Date(this.now()),
       });

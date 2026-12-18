@@ -1,4 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { SqliteTableStore } from "../src/tables/sqliteStore.js";
 import { LOCAL_OWNER } from "../src/owner/ownerScope.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -230,6 +231,10 @@ describe("update apply", () => {
       writeFileSync(path.join(homeDir, "agent", "auth.json"), JSON.stringify({ token: AUTH_SECRET }));
       writeFileSync(path.join(homeDir, "channel-secrets.json"), JSON.stringify({ key: AUTH_SECRET }));
       writeFileSync(path.join(homeDir, "artifacts", "ab", "v1", "body"), ARTIFACT_SECRET);
+      const decision = (home: string, status: string) => new SqliteTableStore(home).write(LOCAL_OWNER, homeDir, {
+        table: "findings", columns: { status: "string" }, rows: [{ key: "private-finding", set: { status } }],
+      });
+      await decision(homeDir, "open");
       const identity = new Database(path.join(homeDir, "identity", "consumer-identity.db"));
       identity.exec(`
         CREATE TABLE identity_workspace (id TEXT PRIMARY KEY);
@@ -274,6 +279,8 @@ describe("update apply", () => {
         }
 
         const raw = gunzipSync(readFileSync(journal!.backupPath!));
+        expect(raw.includes(Buffer.from("tables/"))).toBe(false);
+        expect(raw.includes(Buffer.from("private-finding"))).toBe(false);
         expect(raw.includes(Buffer.from(AUTH_SECRET))).toBe(false);
         expect(raw.includes(Buffer.from(IDENTITY_SECRET))).toBe(true);
         expect(raw.includes(Buffer.from(ARTIFACT_SECRET))).toBe(false);
@@ -283,10 +290,13 @@ describe("update apply", () => {
         expect(raw.includes(Buffer.from("settings-keep"))).toBe(true);
 
         const restored = await mkdtemp(path.join(tmpdir(), "sf-update-restore-"));
+        await decision(restored, "deferred");
         await applyRestoreArchive({ artifactOwner: LOCAL_OWNER, archivePath: journal!.backupPath!,
           homeDir: restored,
           probe: async () => "unreachable",
         });
+        expect(await new SqliteTableStore(restored).read(LOCAL_OWNER, homeDir, { table: "findings" }))
+          .toMatchObject({ rows: [{ key: "private-finding", values: { status: "deferred" } }] });
         const restoredState = new Database(path.join(restored, "state.db"), { readonly: true });
         const note = restoredState.prepare("SELECT note FROM update_probe").get() as { note: string };
         restoredState.close();

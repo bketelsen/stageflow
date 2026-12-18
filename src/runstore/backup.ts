@@ -102,6 +102,7 @@ export type CreateBackupOptions = {
   noCredentials?: boolean;
   includeA2aArtifacts?: boolean;
   noArtifacts?: boolean;
+  noTables?: boolean;
   includeMigratedDatabases?: boolean;
   freeSpace?: (rootPath: string) => Promise<{ freeBytes: number }>;
   now?: () => Date;
@@ -367,7 +368,7 @@ export async function createBackup(
 
     const tableFiles: Record<string, string> = {};
     const tableDir = path.join(homeDir, "tables");
-    if (existsSync(tableDir) && (await lstat(tableDir)).isDirectory()) {
+    if (!options.noTables && existsSync(tableDir) && (await lstat(tableDir)).isDirectory()) {
       for (const entry of await readdir(tableDir, { withFileTypes: true })) {
         const name = `tables/${entry.name}`;
         if (!entry.isFile() || !isTableDatabase(name)) continue;
