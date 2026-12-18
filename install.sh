@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-STAGEFLOW_PACKAGE="${STAGEFLOW_PACKAGE:-stageflow}"
+STAGEFLOW_PACKAGE="${STAGEFLOW_PACKAGE:?No npm release for this fork. Build from https://github.com/bketelsen/stageflow#readme or set STAGEFLOW_PACKAGE explicitly.}"
 STAGEFLOW_VERSION="${STAGEFLOW_VERSION:-latest}"
 MIN_NODE_MAJOR=20
 
@@ -110,7 +110,7 @@ main() {
   echo "  sf ui"
   echo "  sf run --pipeline pipelines/hello.pipeline.yaml --task tasks/hello.task.yaml"
   echo ""
-  echo "Docs: https://github.com/tejasghutukade/stageflow/tree/main/docs"
+  echo "Docs: https://github.com/bketelsen/stageflow/tree/main/docs"
 }
 
 main "$@"

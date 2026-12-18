@@ -34,7 +34,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the maintainers through [GitHub Issues](https://github.com/tejasghutukade/stageflow/issues) (mark sensitive reports as private contact via GitHub Security Advisories if needed). All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the maintainers through [GitHub Issues](https://github.com/bketelsen/stageflow/issues) (mark sensitive reports as private contact via GitHub Security Advisories if needed). All complaints will be reviewed and investigated promptly and fairly.
 
 ## Attribution
 

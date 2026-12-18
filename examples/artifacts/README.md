@@ -10,7 +10,7 @@ The stage shape matches the canonical fixture [`tests/fixtures/pipelines/publish
 
 ## Prerequisites
 
-- Node.js ≥ 20 and the Stageflow CLI (`npm run build` in this repo or `npm i -g stageflow`)
+- Build the CLI in the Stageflow checkout with `npm ci && npm run build && npm link` (Node 24).
 - Provider auth for `sf run` (`sf providers status`)
 - Replace `CHANGE_ME/<provider-model>` in `publish-report.yaml` before running (or rely on a project default in `stageflow.yaml`)
 

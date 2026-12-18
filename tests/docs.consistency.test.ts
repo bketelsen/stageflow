@@ -197,7 +197,7 @@ describe("docs", () => {
     const problems: string[] = [];
     for (const file of files) {
       read(file).split("\n").forEach((line, index) => {
-        for (const match of line.matchAll(/ghcr\.io\/tejasghutukade\/stageflow:([^\s`'"]+)/g)) {
+        for (const match of line.matchAll(/ghcr\.io\/bketelsen\/stageflow:([^\s`'"]+)/g)) {
           const tag = match[1]!.replace(/[.,);]+$/, "");
           if (tag === "local" || /^[xyz](?:\.[xyz])+$/.test(tag)) continue;
           if (!allowed.has(tag)) problems.push(`${file}:${index + 1} ${tag}`);

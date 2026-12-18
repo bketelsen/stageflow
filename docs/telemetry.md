@@ -5,7 +5,7 @@ title: Product telemetry
 
 # Product telemetry
 
-Stageflow can send the maintainers anonymous usage counts, so we can see how many installs are active, which features get used and where runs fail. It is **off until you turn it on**, it never sends your work, and you can check exactly what it sends.
+This edition has no default telemetry destination. Sending anonymous usage counts requires both opt-in and a Host operator who sets `STAGEFLOW_TELEMETRY_ENDPOINT`. Without an endpoint, counts stay on the machine.
 
 ## At a glance
 
@@ -16,8 +16,8 @@ Stageflow can send the maintainers anonymous usage counts, so we can see how man
 | What is never sent? | Your prompts, model output, YAML, file paths, repository or project names, stage or pipeline names, model ids, artifact content, hostnames, emails, keys or any other secret. See [What is never sent](#what-is-never-sent). |
 | Who sends it? | Only the Host (`sf ui`, `sf mcp`, or a Host the CLI starts). The browser console and plain CLI commands such as `sf run` send nothing. |
 | How am I identified? | By a random Install ID created on your machine. It is not derived from your hostname, user name, email or paths, and you can reset it. |
-| Where does it go? | To a small relay run by the maintainers (`telemetry.stage-flow.dev`), which checks every event again and forwards it to PostHog Cloud in the EU. The relay discards your IP address. |
-| Who can see it? | The Stageflow maintainers, in aggregate. |
+| Where does it go? | Only to the endpoint configured by the operator. There is no built-in relay address. |
+| Who can see it? | The operator of the configured endpoint controls access to the submitted events. |
 | Can I see what was sent? | Yes. Settings -> Privacy & telemetry lists every event that can be sent and the most recent events your Host queued or sent. |
 | How do I turn it off? | See [Turn it off](#turn-it-off). Environment variables can lock it off so it cannot be turned on by accident. |
 
@@ -72,7 +72,7 @@ This is a complete `run_finished` event as the Host sends it to the relay. Every
 - Runs started by triggers, schedules, email, A2A, or eval stage runners (only runs started from the console, the CLI through a Host, or MCP are counted)
 - Agent turns for eval sessions, the operator agent, or the Guide
 
-This is enforced in code, not only by convention: every event and property comes from one closed registry (`src/telemetry/registry.ts`), the Host rejects anything not in it, and the relay checks every event against the same registry again before forwarding.
+This is enforced in code, not only by convention: every event and property comes from one closed registry (`src/telemetry/registry.ts`), the Host rejects anything not in it, and the optional example relay checks every event against the same registry again before forwarding.
 
 Third-party telemetry from libraries Stageflow uses (OpenUI, promptfoo, and similar) is blocked separately and cannot be turned on; see [Evals — privacy](evals.md) and [OpenUI telemetry](environment-variables.md#openui-telemetry).
 
@@ -82,18 +82,18 @@ Background **release update checks** (npm registry, container registry, GitHub r
 
 Only the **Host** process sends events. The operator console and the CLI **read and write consent** through the Host API or the local consent file; they never send events. **`sf run` without a running Host sends nothing.**
 
-The Host keeps events in memory and sends them every 60 seconds, when 20 are waiting, or when it shuts down (after running stages finish). Each send is one HTTP request with a 3-second timeout and at most 100 events. At most 1000 events wait in memory; the oldest are dropped first. A failed send is dropped, not retried, and nothing is written to disk. Telemetry never slows down or fails a run, changes an exit code, or shows you an error.
+With an endpoint configured, the Host keeps events in memory and sends them every 60 seconds, when 20 are waiting, or when it shuts down (after running stages finish). Each send is one HTTP request with a 3-second timeout and at most 100 events. At most 1000 events wait in memory; the oldest are dropped first. A failed send is dropped, not retried, and nothing is written to disk. Telemetry never slows down or fails a run, changes an exit code, or shows you an error.
 
 Consent is checked when an event is queued and again before each send. Turning telemetry off clears the queue at once, and events queued before you changed your choice are dropped, including when the change came from `sf telemetry` while the Host was running.
 
 ## The relay
 
-The default destination is `https://telemetry.stage-flow.dev/batch`, a small Cloudflare Worker run by the maintainers. Its source is in this repository under `infra/telemetry-relay/`. For each request it:
+An optional Cloudflare Worker is included in `infra/telemetry-relay/`. Configure your own domain and secrets before deploying it. The example Worker handles each request as follows.
 
 - accepts only known events and drops anything else, and strips any property it does not know;
 - sets the IP address to discard and turns off person profiles;
 - rate-limits by connecting IP address, without storing or logging the address (Worker logging is off);
-- adds the maintainers' PostHog project key from its own secret and forwards to PostHog Cloud (EU).
+- adds the operator's PostHog project key from its own secret and forwards to PostHog Cloud (EU).
 
 No PostHog key ships with Stageflow, and PostHog sees the relay's address, not yours.
 

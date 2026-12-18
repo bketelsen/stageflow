@@ -9,7 +9,7 @@ Domain-neutral — the same wiring works for release notes, research digests, co
 
 ## Prerequisites
 
-- Node.js ≥ 20, Stageflow installed (`npm i -g stageflow`), **or** this repo built (`npm run build`)
+- Build the CLI in the Stageflow checkout with `npm ci && npm run build && npm link` (Node 24).
 - Provider auth connected (`sf ui` → Settings → Providers, or `sf providers login …`)
 
 ## Manual verification (recommended)

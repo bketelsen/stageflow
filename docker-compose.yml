@@ -33,7 +33,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ghcr.io/tejasghutukade/stageflow:local
+    image: ghcr.io/bketelsen/stageflow:local
     command: ["sf", "ui"]
     ports:
       - "127.0.0.1:3847:3847"

@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ghcr.io/tejasghutukade/stageflow:local
+    image: ghcr.io/bketelsen/stageflow:local
     depends_on:
       stageflow-bash:
         condition: service_completed_successfully

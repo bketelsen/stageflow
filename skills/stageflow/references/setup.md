@@ -1,6 +1,6 @@
 # Setup
 
-Detail for the checklist in `SKILL.md`. Run the steps in order. Skip a step only when its check already passes. Confirm a flag with `sf <command> --help` before you rely on it. This file was checked against Stageflow 0.57.0. In this release `npm run dev -- --version` prints `0.73.39` (`npm view stageflow version` is the same once it is published).
+Follow the checklist in `SKILL.md`. Check flags with `sf <command> --help` in the built checkout.
 ## Contents
 
 - Probe
@@ -14,7 +14,7 @@ Detail for the checklist in `SKILL.md`. Run the steps in order. Skip a step only
 
 ## Probe
 
-1. `node --version`. The package requires Node 20 or newer (`engines.node` is `>=20`). If Node is missing or older, stop and tell the user to install Node 20+. Do not install or switch Node versions yourself.
+1. Check `node --version`. Use Node 24 for this checkout.
 2. `sf --version`, or `sf --version --json` when you need a machine-readable line (`{"version":"…","build_sha":"…"}`). A missing `sf` means step 2 has not been done.
 3. `node <this skill's folder>/scripts/detect-host.mjs`. It prints `up <url>` or `down <url>`, and appends `bearer` when a control token is set in the environment. See `host-and-mcp.md`.
 
@@ -22,15 +22,11 @@ Done when you can name which of the CLI, a configured provider, a project manife
 
 ## Install or upgrade the CLI
 
-`npm i -g stageflow` installs two binaries, `sf` and `stageflow`, both pointing at the same CLI.
+Clone `https://github.com/bketelsen/stageflow.git` or use your existing checkout. To update a clean checkout on `main`, run `git pull --ff-only`. Build with `npm ci`, `npm run build` and `npm run ui:build`.
 
-Compare `sf --version` with `npm view stageflow version`. Upgrade with the same install command when the global CLI is behind. The global `sf` on a machine is often older than the release this skill describes. Do not trust it for flags you have not checked.
+Verify with `node dist/cli.js --version`. Use `node /absolute/path/to/stageflow/dist/cli.js` wherever these instructions use `sf`. An optional `npm link` makes the checkout available as `sf` and `stageflow` and can replace existing global links. The npm registry's `stageflow` package belongs to the original project.
 
-If the install fails with `EACCES` or another permissions error, do not use `sudo`. Use `npx stageflow` in place of `sf` for the rest of this session and tell the user. A later session should try the global install again. Any other install error (network, registry) stops the checklist. Do not invent a fallback.
-
-Done when `sf --version` prints the latest published version.
-
-Upgrading the CLI is separate from updating this skill suite. The suite is installed with `npx skills add tejasghutukade/stageflow`. `sf skills` installs Pi project skills into `.pi/skills`. It does not install these harness skills.
+Upgrading the CLI is separate from updating this skill suite. The suite is installed with `npx skills add bketelsen/stageflow`. `sf skills` installs Pi project skills into `.pi/skills`. It does not install these harness skills.
 
 ## Provider, then init
 
@@ -120,7 +116,7 @@ Backup and the host-down read commands start a Host only when the store needs a 
 
 Tell the user, in one place:
 
-- CLI version, and whether it matches `npm view stageflow version`
+- CLI version and the checkout commit from `git rev-parse --short HEAD`
 - which provider is `configured`
 - project root and whether `sf validate --strict --json` exited 0
 - Host URL from the probe (`up` or `down`), and whether MCP is connected

@@ -14,7 +14,6 @@ import {
   createPostHogTelemetrySink,
   STAGEFLOW_TELEMETRY_ENDPOINT_ENV,
   STAGEFLOW_TELEMETRY_KEY_ENV,
-  TELEMETRY_DESTINATION,
 } from "../src/telemetry/posthogSink.js";
 import {
   readTelemetryEnvSnapshot,
@@ -89,12 +88,8 @@ async function startHostWithDefaultSink() {
 }
 
 describe("posthog telemetry sink", () => {
-  it("defaults to the Stageflow relay, not PostHog directly", () => {
-    expect(new URL(TELEMETRY_DESTINATION.endpoint).hostname).toBe("telemetry.stage-flow.dev");
-  });
-
   it("blocks the real relay and PostHog hosts from tests", async () => {
-    for (const url of [TELEMETRY_DESTINATION.endpoint, "https://eu.i.posthog.com/batch/"]) {
+    for (const url of ["https://telemetry.stage-flow.dev/batch", "https://eu.i.posthog.com/batch/"]) {
       await expect(fetch(url, { method: "POST" })).rejects.toMatchObject({
         message: expect.stringContaining("Stageflow blocked network access to"),
       });
@@ -186,24 +181,19 @@ describe("posthog telemetry sink", () => {
     expect(got.body).toMatchObject({ enabled: false });
   });
 
-  it("omits api_key when STAGEFLOW_TELEMETRY_KEY is set without a custom endpoint", async () => {
-    const bodies: Array<Record<string, unknown>> = [];
-    vi.stubGlobal("fetch", async (_url: unknown, init?: RequestInit) => {
-      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return new Response("{}", { status: 200 });
-    });
-    try {
-      delete process.env[STAGEFLOW_TELEMETRY_ENDPOINT_ENV];
-      process.env[STAGEFLOW_TELEMETRY_KEY_ENV] = "phc_key_without_endpoint";
-      const sink = createPostHogTelemetrySink({ getInstallId: () => "install-1" });
-      await sink.send([{ name: "heartbeat", properties: {} }], new AbortController().signal);
-      expect(bodies).toHaveLength(1);
-      expect(bodies[0]).not.toHaveProperty("api_key");
-      expect(Array.isArray(bodies[0]?.batch)).toBe(true);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+  it.each([{}, { STAGEFLOW_TELEMETRY_KEY: "unused", STAGEFLOW_TELEMETRY_ENDPOINT: " " }])(
+    "does not contact any relay without an explicit endpoint",
+    async (env) => {
+      const request = vi.spyOn(globalThis, "fetch");
+      try {
+        const sink = createPostHogTelemetrySink({ getInstallId: () => "install-1", env });
+        await sink.send([{ name: "heartbeat", properties: {} }], new AbortController().signal);
+        expect(request).not.toHaveBeenCalled();
+      } finally {
+        request.mockRestore();
+      }
+    },
+  );
 
   it("sends no api key when none is configured, so no key ships with Stageflow", async () => {
     delete process.env[STAGEFLOW_TELEMETRY_KEY_ENV];

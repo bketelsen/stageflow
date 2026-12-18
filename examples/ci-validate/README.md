@@ -4,8 +4,7 @@ Validate-only CI demo. Checks the repo manifest and example catalogs with `sf va
 
 ## Prerequisites
 
-- Node.js ≥ 20
-- Stageflow CLI (`npm i -g stageflow` or built from this repo)
+- Build the CLI in the Stageflow checkout with `npm ci && npm run build && npm link` (Node 24).
 
 ## Commands
 
@@ -28,7 +27,7 @@ sf validate --strict --json
 - uses: actions/setup-node@v4
   with:
     node-version: "24"
-- run: npm i -g stageflow
+- run: npm ci && npm run build && npm link
 - run: sf validate --strict --json
 ```
 

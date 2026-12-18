@@ -4,15 +4,15 @@ Thanks for your interest in Stageflow. This is a solo-maintainer MIT project —
 
 ## Prerequisites
 
-- **Node.js ≥ 20**
+- **Node.js 24**
 - Git
 
 ## Getting Started
 
 ```bash
-git clone https://github.com/tejasghutukade/stageflow.git
+git clone https://github.com/bketelsen/stageflow.git
 cd stageflow
-npm i
+npm ci
 npm run build && npm run ui:build
 npm run validate:examples   # sf validate --strict (manifest-all from repo root)
 ```
@@ -20,7 +20,7 @@ npm run validate:examples   # sf validate --strict (manifest-all from repo root)
 Run the operator console locally:
 
 ```bash
-sf ui
+node dist/cli.js ui
 ```
 
 Or use the dev entrypoint:
@@ -87,4 +87,4 @@ By participating, you agree to abide by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 
 ## Questions
 
-Open a [GitHub Issue](https://github.com/tejasghutukade/stageflow/issues) or read [SUPPORT.md](SUPPORT.md).
+Open a [GitHub Issue](https://github.com/bketelsen/stageflow/issues) or read [SUPPORT.md](SUPPORT.md).

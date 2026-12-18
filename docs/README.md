@@ -14,11 +14,11 @@ Stages are **author-defined and domain-agnostic**. Release automation, research 
 
 | Doc | What you'll learn |
 |-----|-------------------|
-| [Quick start](quickstart.md) | Recommended: pull the published image. Node install and `sf init` are the other path |
+| [Quick start](quickstart.md) | Build from this checkout with Node or Docker, then run `sf init` |
 | [YAML catalog](yaml-catalog.md) | Author dialect `io` / `verify` / `on_verify_fail` and wiring `route` / `entry` / `type: loop` / [Clone Chain](yaml-catalog.md#clone-chain) ([upgrading older catalogs](yaml-catalog.md#upgrading-older-catalogs)) |
 | [Catalog revisions](catalog-revisions.md) | What a pipeline revision is, its content hash, what changes the hash, limits |
 | [CLI reference](cli-reference.md) | `sf init`, `sf run`, `sf run-stage`, `sf validate`, `sf eval`, `sf envelope`, `sf ui`, `sf mcp`, `sf providers` |
-| [Harness skills suite](skills-suite.md) | `npx skills add tejasghutukade/stageflow` — router plus pipelines, agents, operate, and evals, for Cursor, Claude Code, Codex, Pi, and OpenCode |
+| [Harness skills suite](skills-suite.md) | `npx skills add bketelsen/stageflow` — router plus pipelines, agents, operate, and evals, for Cursor, Claude Code, Codex, Pi, and OpenCode |
 
 ## Core concepts
 
@@ -115,4 +115,4 @@ Runnable walkthroughs live in [`examples/`](../examples/) (see [`examples/README
 ## See also
 
 - [README](../README.md) — product landing page and installation
-- [GitHub Issues](https://github.com/tejasghutukade/stageflow/issues) — support and bug reports
+- [GitHub Issues](https://github.com/bketelsen/stageflow/issues) — support and bug reports

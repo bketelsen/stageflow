@@ -2,22 +2,11 @@
 
 Open-source runtime for **configurable multi-stage agent workflows** with typed handoffs, DAG execution, human gates, MCP, CI, and a local operator console.
 
-[![Website](https://img.shields.io/badge/website-stage--flow.dev-111111)](https://stage-flow.dev)
-[![npm version](https://img.shields.io/npm/v/stageflow)](https://www.npmjs.com/package/stageflow)
-[![npm downloads](https://img.shields.io/npm/dm/stageflow)](https://www.npmjs.com/package/stageflow)
-![Node >=20](https://img.shields.io/badge/node-%3E%3D20-339933?logo=node.js&logoColor=white)
+Maintained independently by [Brian Ketelsen](https://github.com/bketelsen). This project builds on [Stageflow by Tejas G and contributors](https://github.com/tejasghutukade/stageflow/tree/5883b0c3d2afd18aa36ed13d0bbd9942f58ed426), released under the [MIT License](LICENSE). The original copyright notice and Git history are preserved.
+
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![GitHub issues](https://img.shields.io/github/issues/tejasghutukade/stageflow)](https://github.com/tejasghutukade/stageflow/issues)
-[![CI](https://img.shields.io/github/actions/workflow/status/tejasghutukade/stageflow/ci.yml?branch=main)](https://github.com/tejasghutukade/stageflow/actions/workflows/ci.yml)
-
-<p align="center">
-  <a href="https://github.com/tejasghutukade/stageflow/releases/download/media/stageflow-demo.mp4"><img src="https://github.com/tejasghutukade/stageflow/releases/download/media/stageflow-demo.gif" alt="Stageflow demo: a pipeline runs, pauses at a human gate, resumes, and finishes in the operator console" width="800"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/tejasghutukade/stageflow/releases/download/media/stageflow-demo.mp4">Watch the 76s demo (MP4)</a> ·
-  <a href="https://github.com/tejasghutukade/stageflow/releases/download/media/stageflow-demo-long.mp4">Full walkthrough (3 min)</a>
-</p>
+[![GitHub issues](https://img.shields.io/github/issues/bketelsen/stageflow)](https://github.com/bketelsen/stageflow/issues)
+[![CI](https://img.shields.io/github/actions/workflow/status/bketelsen/stageflow/ci.yml?branch=main)](https://github.com/bketelsen/stageflow/actions/workflows/ci.yml)
 
 Author pipeline-owned YAML in your project. Stageflow schedules each stage in a fresh agent session, moves context through explicit envelopes and artifacts, and persists run state under `~/.stageflow/`. [Pi](https://github.com/badlogic/pi-mono) is the current agent execution backend. Bins: **`sf`** and **`stageflow`**.
 
@@ -68,71 +57,25 @@ See [Architecture](docs/architecture.md) for component boundaries, execution flo
 
 ## Get started
 
-### Docker (recommended)
-
-Run Stageflow from the published image. It is [`ghcr.io/tejasghutukade/stageflow`](https://github.com/tejasghutukade/stageflow/pkgs/container/stageflow). `0.73` is the current minor tag (`0.73.39` is that exact release).
-```bash
-docker run --rm --name stageflow \
-  -e STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1 \
-  -p 127.0.0.1:3847:3847 \
-  -v stageflow-data:/data \
-  ghcr.io/tejasghutukade/stageflow:0.73 \  sf ui
-```
-
-Open [http://127.0.0.1:3847](http://127.0.0.1:3847). Connect a provider under **Settings → Providers**, then **New pipeline** on the Pipelines page. The `stageflow-data` volume keeps that state across runs.
-
-The published port stays on `127.0.0.1`. The process inside the container binds `0.0.0.0`, which is what Docker port publish needs, so `STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1` lets it start with no control token. That is safe only while the port is published on `127.0.0.1`; never use `-p 3847:3847`. To require a token, use `-e STAGEFLOW_REQUIRE_CONTROL_TOKEN=1` instead ([Docker — Turn on the control token](docs/docker.md#turn-on-the-control-token)). `sf ui` is required because the image command is `sf mcp`.
-
-To show the console a project directory:
+Build this edition from source with Node 24 and npm. The `stageflow` package on npm and the original project's published Docker images contain a different build.
 
 ```bash
-docker run --rm --name stageflow \
-  -e STAGEFLOW_ALLOW_UNAUTHENTICATED_BIND=1 \
-  -e STAGEFLOW_ENSURE_PROJECT_ROOTS=/project \
-  -p 127.0.0.1:3847:3847 \
-  -v stageflow-data:/data \
-  -v "$PWD":/project \
-  ghcr.io/tejasghutukade/stageflow:0.73 \  sf ui
+git clone https://github.com/bketelsen/stageflow.git
+cd stageflow
+npm ci
+npm run build
+npm run ui:build
+node dist/cli.js ui
 ```
 
-Building from this checkout, instead of pulling, is [Docker — Local try](docs/docker.md#local-try-compose).
+Open [the console](http://127.0.0.1:3847), connect a model in **Settings → Providers**, then choose **New pipeline**. For the `sf` commands below, run `npm link` from the built checkout or use `node /path/to/stageflow/dist/cli.js` in place of `sf`.
 
-### Node
-
-Install the `sf` command on the machine when you want it in the shell. Requires **Node.js ≥ 20**.
-
-**Quick install (macOS / Linux):**
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/tejasghutukade/stageflow/main/install.sh | bash
-```
-
-**npm:**
-
-```bash
-npm i -g stageflow
-# or
-npx stageflow
-# or, from a packed tarball
-npm i -g ./stageflow-*.tgz
-```
-
-`better-sqlite3` ships prebuilds for common platforms. `--ignore-scripts` is fine when a prebuild exists. Benign `node-gyp` warnings during install can be ignored if `require("better-sqlite3")` works.
-
-In a project directory (preferably a git repo):
-
-```bash
-sf init
-sf ui
-sf run --pipeline pipelines/hello.pipeline.yaml --task tasks/hello.task.yaml
-```
-
-`sf init` scaffolds `stageflow.yaml`, `pipelines/hello.pipeline.yaml`, and `tasks/hello.task.yaml`. Connect a provider before `sf run` — see below. The console is [http://127.0.0.1:3847](http://127.0.0.1:3847).
+For Docker, run `docker compose up --build -d` in the checkout. See [local Compose setup](docs/docker.md#local-try-compose) and the [quick start](docs/quickstart.md).
 
 **Harness skills** (Cursor, Claude Code, Codex, Pi, OpenCode) — from a consumer project:
 
 ```bash
-npx skills add tejasghutukade/stageflow
+npx skills add bketelsen/stageflow
 ```
 
 Then ask the agent to set up Stageflow. Details: [docs/skills-suite.md](docs/skills-suite.md).
@@ -237,7 +180,7 @@ Runtime state (SQLite `state.db` and per-run workspaces) is **global** — `~/.s
 
 ## Privacy and telemetry
 
-Stageflow sends nothing to its maintainers unless you opt in. If you do, the Host sends anonymous usage counts (versions, run outcomes, which features are used), never your prompts, code, YAML, paths, names or secrets. Turn it off or keep it off with **No thanks** in the console prompt, Settings -> Privacy & telemetry, `sf telemetry off`, or `DO_NOT_TRACK=1` (which locks it off). Details and the full event list: [docs/telemetry.md](docs/telemetry.md).
+This edition has no default telemetry destination. Sending anonymous usage counts requires both opt-in and an explicit `STAGEFLOW_TELEMETRY_ENDPOINT`. The Host excludes prompts, code, YAML, paths, names and secrets. Use `sf telemetry off` or lock it off with `DO_NOT_TRACK=1`. See [Product telemetry](docs/telemetry.md).
 
 Separately, the Host may **look up new releases** (npm registry, optional `ghcr.io` for Docker, GitHub for release notes) using a fixed User-Agent and no identifying data — not product telemetry. Turn that off in Settings -> Updates, with `STAGEFLOW_UPDATE_CHECK=0`, or it stays off in CI, managed consoles, and source checkouts. [docs/updates.md](docs/updates.md#network-and-privacy).
 
@@ -296,7 +239,7 @@ Index: [examples/README.md](examples/README.md)
 
 ## Documentation
 
-Full docs: **[tejasghutukade.github.io/stageflow](https://tejasghutukade.github.io/stageflow/)** (GitHub Pages). Source in [`docs/`](docs/).
+[Browse the documentation in this repository](docs/README.md).
 
 | Doc | Description |
 |-----|-------------|
@@ -326,22 +269,14 @@ Full docs: **[tejasghutukade.github.io/stageflow](https://tejasghutukade.github.
 | [docs/workshop.md](docs/workshop.md) | Workshop Author — chat-draft a pipeline, save it, and run it |
 | [docs/skills-suite.md](docs/skills-suite.md) | Harness skills — router + jobs for Cursor, Claude Code, Codex, Pi, OpenCode |
 
-## Develop from source
+## Development
 
-```bash
-git clone https://github.com/tejasghutukade/stageflow.git
-cd stageflow
-npm i
-npm run build && npm run ui:build   # ui:build builds the UI and copies assets into dist/ui
-sf ui
-```
-
-Run tests: `npm test` and `npm run ui:test`. Typecheck: `npm run typecheck`. The package install check is `npm run test:pack` (CI runs it on its own).
+See [Contributing](CONTRIBUTING.md) for local development, tests, and how to submit changes. To update an existing checkout, run `git pull --ff-only`, `npm ci`, `npm run build`, and `npm run ui:build`, then restart the Host.
 
 ## License
 
-MIT © Tejas G
+[MIT](LICENSE). Original Stageflow copyright © 2026 Tejas G.
 
-**Support:** [GitHub Issues](https://github.com/tejasghutukade/stageflow/issues) · [SUPPORT.md](SUPPORT.md)
+**Support:** [GitHub Issues](https://github.com/bketelsen/stageflow/issues) · [SUPPORT.md](SUPPORT.md)
 
 **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
