@@ -30,6 +30,9 @@ import {
   type ArtifactListQuery,
 } from "../artifacts/query.js";
 import { createArtifactHostServices } from "../artifacts/bindingQuery.js";
+import { TableError, TableNotFoundError } from "../tables/storePort.js";
+import { isFunctionError } from "../functions/service.js";
+import { MAX_FUNCTION_SOURCE_BYTES } from "../config/loadFunction.js";
 import { createFunctionInvoker } from "../functions/invoke.js";
 import { readArtifactSnapshots, type ArtifactSnapshotView } from "../artifacts/refresh.js";
 import { artifactOwnerKey, type ArtifactRecord } from "../artifacts/record.js";
@@ -394,6 +397,10 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
               catalog: artifacts.catalog,
               programs: artifacts.programs,
             });
+            const root = roots.find((r) => r.project_root === published.project_root);
+            if (root && !root.read_only && value.owner.kind === "agent" && value.owner.agent && deps.functionService) {
+              await deps.agentService?.pruneReportDrafts(root.path, root.project_root, value.owner.agent, value.id, value.manifest, deps.functionService, sqliteArtifactStore(db));
+            }
             return {
               key: published.key,
               version: published.version,
@@ -418,6 +425,50 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
     },
   );
 
+  async function agentReport(
+    key: string, project_root: string | undefined,
+    work: (service: NonNullable<McpToolDeps["agentService"]>, root: string, agent: string, id: string) => Promise<unknown>,
+  ) {
+    const parts = parseArtifactShowKey(key);
+    const owner = parts && parseOwnerKey(parts.ownerKey);
+    if (!parts || owner?.kind !== "agent" || !AGENT_ID_PATTERN.test(owner.agent) || !ARTIFACT_ID_PATTERN.test(parts.id)) {
+      return schemaError("Use agent:<agent-id>/<artifact-id>");
+    }
+    if (!deps.agentService) return textResult({ code: "agent.store_unavailable" }, true);
+    try {
+      const fallback = defaultAgentProjectRoot(deps.cwd);
+      const root = !project_root || project_root === fallback ? fallback
+        : (await resolveWritableCatalogRoot({ store: deps.store, bootCwd: deps.cwd }, project_root)).wireRoot.path;
+      return textResult(await work(deps.agentService, root, owner.agent, parts.id));
+    } catch (error) {
+      if (error instanceof CatalogPathError) return textResult(catalogPathErrorBody(error), true);
+      if (error instanceof TableError) return textResult({ code: error instanceof TableNotFoundError ? "tables.not_found" : "tables.invalid", message: error.message }, true);
+      if (isAgentError(error) || isFunctionError(error)) return textResult({ code: error.code, message: error.message, issues: error.issues }, true);
+      throw error;
+    }
+  }
+
+  server.registerTool(
+    "create_report_function",
+    {
+      description: "Create a formatter for key agent:<agent-id>/<report-id>. Requires artifacts.reports. Pass table and JavaScript body returning JSON from context.table.rows ({key,values}). Returns a binding for publish_artifact.",
+      inputSchema: z.strictObject({
+        key: z.string(), table: z.string().min(1).max(512), body: z.string().trim().min(1).max(MAX_FUNCTION_SOURCE_BYTES),
+        project_root: z.string().optional(),
+      }),
+    },
+    async ({ key, table, body, project_root }) => {
+      if (!deps.functionService) return textResult({ code: "function.store_unavailable" }, true);
+      const functions = deps.functionService;
+      const tables = deps.tables;
+      if (!tables) return textResult({ code: "tables.unavailable" }, true);
+      return agentReport(key, project_root, async (service, root, agent, id) => {
+        const fn = await service.createReportFunction(root, agent, id, body, functions, tables, table);
+        return { key, binding: { id: "data", function: fn, table, args: {} } };
+      });
+    },
+  );
+
   server.registerTool(
     "schedule_artifact",
     {
@@ -425,11 +476,6 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
       inputSchema: scheduleArtifactSchema,
     },
     async ({ key, project_root, cron, timezone, remove }) => {
-      const parts = parseArtifactShowKey(key);
-      const owner = parts && parseOwnerKey(parts.ownerKey);
-      if (!parts || owner?.kind !== "agent" || !AGENT_ID_PATTERN.test(owner.agent) || !ARTIFACT_ID_PATTERN.test(parts.id)) {
-        return schemaError("Use agent:<agent-id>/<artifact-id>");
-      }
       if (remove ? cron !== undefined || timezone !== undefined : cron === undefined) {
         return schemaError("Pass cron and optional timezone, or remove true");
       }
@@ -440,18 +486,9 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
           return schemaError("Use an IANA timezone such as Europe/London");
         }
       }
-      if (!deps.agentService) return textResult({ code: "agent.store_unavailable" }, true);
-      try {
-        const fallback = defaultAgentProjectRoot(deps.cwd);
-        const root = !project_root || project_root === fallback ? fallback
-          : (await resolveWritableCatalogRoot({ store: deps.store, bootCwd: deps.cwd }, project_root)).wireRoot.path;
-        const timing = cron === undefined ? null : { cron, ...(timezone ? { timezone } : {}) };
-        return textResult({ key, ...await deps.agentService.scheduleArtifact(root, owner.agent, parts.id, timing) });
-      } catch (error) {
-        if (error instanceof CatalogPathError) return textResult(catalogPathErrorBody(error), true);
-        if (isAgentError(error)) return textResult({ code: error.code, message: error.message, issues: error.issues }, true);
-        throw error;
-      }
+      const timing = cron === undefined ? null : { cron, ...(timezone ? { timezone } : {}) };
+      return agentReport(key, project_root, async (service, root, agent, id) =>
+        ({ key, ...await service.scheduleArtifact(root, agent, id, timing) }));
     },
   );
 

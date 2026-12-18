@@ -52,7 +52,9 @@ export function agentArtifactPromptSection(
   if (agentHoldsArtifactWrite(definition)) {
     const functions = projectRoot ? bindableFunctionsFromAttachments(projectRoot, chatFunctionAttachments(definition)) : [];
     const notes = agentHoldsArtifactRead(definition) ? [AGENT_ARTIFACT_READ_SENTENCE] : [];
-    return withArtifactSentences(definition, genUiPublishPrompt({ publisher: "agent", notes, functions }));
+    const reportTool = grantedStageflowTools(definition.tools.stageflow).includes("create_report_function")
+      ? { name: `${STAGEFLOW_PI_PREFIX}create_report_function`, agent: definition.id } : undefined;
+    return withArtifactSentences(definition, genUiPublishPrompt({ publisher: "agent", notes, functions, reportTool }));
   }
   if (agentHoldsArtifactRead(definition)) return withArtifactSentences(definition, AGENT_ARTIFACT_READ_SENTENCE);
   return withArtifactSentences(definition, undefined);

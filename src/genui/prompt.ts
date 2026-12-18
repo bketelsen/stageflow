@@ -77,6 +77,7 @@ export type PublishPromptContext = {
   /** Paragraphs placed before the live artifact section (an agent's artifact read sentence). */
   notes?: readonly string[];
   functions?: readonly BindableFunctionInfo[];
+  reportTool?: { name: string; agent: string } | undefined;
 };
 
 function publishKindsLine(publisher: PublishPromptContext["publisher"]): string {
@@ -126,6 +127,6 @@ export function genUiPublishPrompt(context: PublishPromptContext): string {
     lines.push("", `Before a success envelope, publish every id in this list: ${context.expect.join(", ")}.`);
   }
   for (const note of context.notes ?? []) lines.push("", note);
-  lines.push("", liveArtifactsPromptSection(context.functions ?? []));
+  lines.push("", liveArtifactsPromptSection(context.functions ?? [], context.reportTool));
   return lines.join("\n");
 }

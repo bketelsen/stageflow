@@ -151,3 +151,15 @@ After the crash trials, we removed the daily test schedule, added a local commen
 Simulated time in Incus let us check two retries spaced two minutes apart without waiting for a weekly schedule. The Host stops after three attempts. Restarting during the delay still catches up on the original occurrence, with a new attempt count. An edit during a failed refresh moved the next run to the new time. Both store implementations cleared pending work on archive. The Live panel showed individual UTC fetch times for a mixed report.
 
 Typecheck, 596 focused backend tests, 26 console tests, the console build and both UI size checks passed.
+
+## Frosty builds a report in chat
+
+We installed the sample in a second registered project on an isolated Incus VM. The operator enabled Frosty, granted report creation, artifact read, refresh and scheduling alongside the sample groups, and seeded three synthetic findings. We skipped overview activation. There was no starting function or dashboard.
+
+We asked Qwen to build a live `triage` report with the open count and evidence. The first trial exposed a gap in the model guidance. It listed binding fields without mentioning `table`. The first refresh failed, then a defensive formatter returned zero rows. Frosty reread the three findings and corrected the binding in the same turn. Chromium showed both open findings. In a follow-up, Frosty added a status column and deferred findings and scheduled Sunday refreshes at 09:00 UTC. A manual refresh after an offline Host restart included a fourth finding.
+
+After clarifying the binding fields we repeated both requests on a fresh install. Frosty published the initial report and the revision once each, with no failed tool calls. We disconnected the VM network, added a fourth finding and stopped the Host. The saved snapshot still showed three rows. We advanced only the guest clock to Sunday at 09:01 UTC and started the Host. The saved report updated before we opened it. Chromium showed three open findings and one deferred, with status and evidence. Function invocations went from two to three. The conversation stayed at two turns. Another restart left the invocation count at three and the next refresh due the following Sunday.
+
+For the following Sunday we made the generated formatter throw in the test project. The Host marked the four-row snapshot stale and set a retry two minutes later. We restored the original file and added another open finding. The automatic retry showed four open and one deferred, cleared the error and advanced the timer by a week. The conversation still had two turns.
+
+The Host build, typecheck and 616 focused tests across 44 files passed in Incus. The [walkthrough](../../examples/frosty/README.md#build-a-live-report-in-chat) uses local grants. The sharing example still exports only the preconfigured overview. This trial exercises a read-only refresh. It does not establish single delivery for jobs with external effects.

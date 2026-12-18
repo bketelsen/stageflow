@@ -88,9 +88,9 @@ export function declarativePromptSection(): string {
   ].join("\n");
 }
 
-export function liveArtifactsPromptSection(functions: readonly BindableFunctionInfo[]): string {
+export function liveArtifactsPromptSection(functions: readonly BindableFunctionInfo[], reportTool?: { name: string; agent: string }): string {
   const html = htmlPromptSection();
-  if (functions.length === 0) {
+  if (functions.length === 0 && !reportTool) {
     return ["## Live artifacts", "", vocabularyPrompt(), "", SYNTAX, "no bindable functions: write data into the program", "", html].join("\n");
   }
   const lines = [
@@ -102,7 +102,7 @@ export function liveArtifactsPromptSection(functions: readonly BindableFunctionI
     "",
     "### Manifest",
     "",
-    MANIFEST_FIELDS,
+    reportTool ? MANIFEST_FIELDS + ". Table bindings must also include table." : MANIFEST_FIELDS,
     "Query's first argument is one double-quoted string literal: the binding's function id, not the binding id. Single quotes, concatenation, operators, ternaries, escapes, and any other shape are rejected.",
     "Query argument keys should match that binding's args. A literal mismatch is a warning. $variables are allowed in args.",
     "Field reads on a Query result (including through aliases such as rows = data.rows, and inside a conditional) must exist in the function output schema when one is declared.",
@@ -110,7 +110,15 @@ export function liveArtifactsPromptSection(functions: readonly BindableFunctionI
     "",
     "### Bindable functions",
     "",
-    "Query results use exactly these fields. A Query for any other tool is rejected.",
+    reportTool
+      ? [
+          `For a live table report, call ${reportTool.name} with key "agent:${reportTool.agent}/<report-id>", table and body.`,
+          "Write just the JavaScript body returning a JSON object. context.table.rows contains {key, values} records. Label partial results when context.table.next_key is present.",
+          `In publish_artifact use the short report id, kind "live.declarative", format "${OPENUI_LANG_FORMAT}" and library {"name":"${LIBRARY_NAME}","version":"${LIBRARY_VERSION}"}.`,
+          'Copy the entire returned binding into bindings, including "table". Omitting table leaves context.table undefined.',
+          'In content use data = Query("RETURNED_FUNCTION_ID", {}, {}) with the actual function id. To revise the calculation create a new formatter and republish the same report id.',
+        ].join("\n")
+      : "Query results use exactly these fields. A Query for any other tool is rejected.",
   ];
   const head = lines.join("\n");
   const render = (ioCap: number) =>

@@ -235,6 +235,98 @@ it("refreshes both installations independently and warns about invalid targets w
   }
 }, 30_000);
 
+it("builds and revises a report from an empty installation without granting general function writes", async () => {
+  const { host, target, sample, share, agent, table, close } = await setup();
+  try {
+    await share("sample", sample);
+    await share("install", sample, target, "local/test");
+    const key = "agent:frosty/review";
+    const create = (body: string) => mcpCall(host.url, "create_report_function", {
+      key, table: "findings", body, project_root: target,
+    });
+    const first = "return { count: context.table.rows.length };";
+    expect((await create(first)).payload.code).toBe("agent.tool_not_granted");
+    const current = await agent(target);
+    const definition = parse(current.yaml);
+    definition.tools.stageflow.groups.push("artifacts.reports", "artifacts.refresh");
+    const save = async (baseRevision: number, ask_first: string[]) => {
+      const response = await fetch(host.url + "/api/agents/frosty/save?project_root=" + encodeURIComponent(target), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ definition: { ...definition, approvals: { ask_first } }, baseRevision }),
+      });
+      expect(response.ok).toBe(true);
+      return response.json();
+    };
+    const restricted = await save(current.agent.revision, ["stageflow.read_table"]);
+    expect((await create(first)).payload.code).toBe("agent.tool_not_granted");
+    const before = await save(restricted.agent.revision, []);
+    for (const body of ["return {;", "return {}; } const outside = 1; function other() {"]) {
+      expect((await create(body)).payload.code).toBe("function.invalid");
+    }
+    const missing = await mcpCall(host.url, "create_report_function", {
+      key, table: "typo", body: first, project_root: target,
+    });
+    expect(missing.payload.code).toBe("tables.not_found");
+    expect(await readdir(path.join(target, "functions")).catch(() => [])).toEqual([]);
+    expect((await agent(target)).agent.revision).toBe(before.agent.revision);
+    const created = await create(first);
+    expect(created.isError, JSON.stringify(created.payload)).toBe(false);
+    const binding = created.payload.binding;
+    expect((await create(first)).payload.binding).toEqual(binding);
+    const attached = await agent(target);
+    expect(attached.agent.revision).toBe(before.agent.revision + 1);
+    expect(attached.definition.tools.functions).toEqual([{ id: binding.function, grants: [], chat: false }]);
+    expect(attached.definition.tools.stageflow).toEqual(before.definition.tools.stageflow);
+    const fnFile = (id: string) => path.join(target, "functions", id + ".function.yaml");
+    const generated = parse(await readFile(fnFile(binding.function), "utf8"));
+    expect(generated.timeout_ms ?? 5000).toBe(5000);
+    expect(generated.capabilities ?? []).toEqual([]);
+    expect(generated.bindings ?? []).toEqual([]);
+    expect(generated.source).toMatch(/^export const access = \{\};/);
+    const publish = async (b: typeof binding, id = "review") => {
+      const saved = await mcpCall(host.url, "save_artifact", {
+        project_root: target, owner: { kind: "agent", agent: "frosty" }, id, title: "Review",
+        kind: "live.declarative", content: `root = TextContent("" + data.count)\ndata = Query("${b.function}", {}, {})\n`,
+        manifest: { format: "openui-lang", library: { name: "stageflow", version: "1.0.0" }, bindings: [b] },
+      });
+      expect(saved.isError, JSON.stringify(saved.payload)).toBe(false);
+    };
+    const refresh = async () => {
+      const r = await mcpCall(host.url, "refresh_artifact", { key, project_root: target });
+      expect(r.payload.errors, JSON.stringify(r.payload)).toEqual([]);
+      return r.payload.snapshots[0].value;
+    };
+    await publish(binding);
+    expect(await refresh()).toEqual({ count: 0 });
+    await table(target, "write_table", { rows: [
+      { key: "alpha", set: { status: "open" } }, { key: "beta", set: { status: "deferred" } },
+    ] });
+    const draft = (await create("return { count: 41 };")).payload.binding.function;
+    const reused = (await create("return { count: 40 };")).payload.binding;
+    await publish(reused, "another");
+    const local = (await create("return { count: 42 };")).payload.binding.function;
+    await appendFile(fnFile(local), "# local edit\n");
+    const next = await create('return { count: context.table.rows.filter(row => row.values.status === "open").length };');
+    expect(next.payload.binding.function).not.toBe(binding.function);
+    expect(await refresh()).toEqual({ count: 2 });
+    const pending = (await create("return { count: 43 };")).payload.binding.function;
+    await publish(next.payload.binding);
+    const ids = (await agent(target)).definition.tools.functions.map((fn: { id: string }) => fn.id);
+    expect(ids).toEqual([binding.function, reused.function, local, next.payload.binding.function, pending]);
+    await expect(readFile(fnFile(draft))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(fnFile(local), "utf8")).toContain("# local edit");
+    expect(await refresh()).toEqual({ count: 1 });
+    const file = path.join(target, "functions", binding.function + ".function.yaml");
+    const edited = (await readFile(file, "utf8")).replace("context.table.rows.length", "42");
+    await writeFile(file, edited);
+    expect((await create(first)).payload.code).toBe("agent.conflict");
+    expect(await readFile(file, "utf8")).toBe(edited);
+    expect((await agent(target)).agent.enabled).toBe(false);
+  } finally {
+    await close();
+  }
+}, 30_000);
+
 it("delegates only the overview schedule, keeps local settings and never replaces a chat schedule", async () => {
   const { host, target, sample, share, agent, close } = await setup();
   try {

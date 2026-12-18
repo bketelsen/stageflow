@@ -448,7 +448,7 @@ export class FunctionService {
     return this.get(projectRoot, input.id);
   }
 
-  async delete(projectRoot: string, functionId: string): Promise<{ deleted: true }> {
+  async delete(projectRoot: string, functionId: string, expectedYaml?: string): Promise<{ deleted: true }> {
     await this.exclusive(projectRoot, async () => {
       await this.sync(projectRoot);
       const row = await this.store.getDefinition(this.owner, agentProjectKey(projectRoot), functionId);
@@ -458,7 +458,14 @@ export class FunctionService {
       if (usages.usages.length > 0) {
         throw new FunctionError("function.in_use", "The function is still referenced", { usages: usages.usages });
       }
-      await this.removeFunctionFiles(projectRoot, functionId);
+      if (expectedYaml !== undefined) {
+        const paths = await resolveFunctionDefinitionPaths(projectRoot, functionId);
+        if (paths.length !== 1 || paths[0] !== functionFilePath(projectRoot, functionId) ||
+            await readFile(paths[0], "utf8") !== expectedYaml) throw new FunctionError("function.conflict");
+        await rm(paths[0]);
+      } else {
+        await this.removeFunctionFiles(projectRoot, functionId);
+      }
       await this.store.updateDefinitionState(this.owner, agentProjectKey(projectRoot), functionId, { deleted: true, fileHash: null, issues: [] }, this.iso());
     });
     return { deleted: true };

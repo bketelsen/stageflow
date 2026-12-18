@@ -1,3 +1,7 @@
+import { compileFunction } from "node:vm";
+import { artifactStorageKey } from "../artifacts/keys.js";
+import type { ArtifactStorePort } from "../artifacts/storePort.js";
+import type { TableStore } from "../tables/storePort.js";
 import { CronPattern } from "croner";
 import { renderCatalogYaml } from "../config/preserveCatalogYaml.js";
 import { Effect } from "effect";
@@ -21,7 +25,8 @@ import {
   type AgentDefinition,
   type AgentIssue,
 } from "../config/loadAgent.js";
-import { attachmentIssuesFromFiles, readFunctionFile } from "../config/loadFunction.js";
+import { FunctionError, isFunctionError, type FunctionService } from "../functions/service.js";
+import { attachmentIssuesFromFiles, readFunctionFile, sameFunctionDefinition, type FunctionDefinition } from "../config/loadFunction.js";
 import { agentThreadKey, inboundDedupeKey, sessionThreadKey, type AgentInboundMessage } from "./communications/port.js";
 import {
   MemoryInboundEventStore,
@@ -44,7 +49,7 @@ import { consumerChannelIssues, publicChatVisitorNote, publicToolsIdentityIssues
 import { agentMemoryIssues } from "../memory/agentIssues.js";
 import { diffLines, type DiffLine } from "./lineDiff.js";
 import { exportTurnsToOtlp } from "./otlpExport.js";
-import { canApprove, canScheduleRefresh, effectiveAskFirst, isToolGranted, requiresAskFirst } from "./policy.js";
+import { canApprove, canBindTable, canScheduleRefresh, effectiveAskFirst, isToolGranted, requiresAskFirst } from "./policy.js";
 import {
   agentProjectKey,
   type AgentApproval,
@@ -167,6 +172,10 @@ function id(prefix: string): string {
 
 function sameDefinition(left: AgentDefinition, right: AgentDefinition): boolean {
   return serializeAgentDefinition(left) === serializeAgentDefinition(right);
+}
+
+function reportPrefix(agentId: string, reportId: string): string {
+  return "report_" + sha256(JSON.stringify([agentId, reportId])).slice(0, 16) + "_";
 }
 
 function validReportTiming(cron: string, timezone?: string): boolean {
@@ -1857,6 +1866,126 @@ export class AgentService {
     return { state: "submitted", resent: true };
   }
 
+  private async editAgentYaml(projectRoot: string, row: AgentDefinitionRow, edit: (raw: Record<string, unknown>) => void) {
+    // A comment-only edit updates the file hash without creating a revision.
+    const text = await readFile(this.file(projectRoot, row.agentId), "utf8");
+    if (sha256(text) !== row.fileHash) throw new AgentError("agent.conflict", "Agent file changed. Retry the edit.");
+    const raw = parseYaml(text);
+    edit(raw);
+    return renderCatalogYaml(text, raw, { keepUnknownTopLevel: false });
+  }
+
+  async createReportFunction(
+    projectRoot: string, agentId: string, reportId: string, body: string, functions: FunctionService,
+    tables: TableStore, table: string,
+  ) {
+    return this.exclusive(projectRoot, async () => {
+      await this.sync(projectRoot);
+      const { row, revision } = await this.currentRevision(projectRoot, agentId);
+      const current = revision.definition;
+      if (row.issues.length) throw new AgentError("agent.invalid", "Fix the agent file before attaching a report", row.issues);
+      if (!grantedStageflowTools(current.tools.stageflow).includes("create_report_function") || !canBindTable(current)) {
+        throw new AgentError("agent.tool_not_granted", "Reports require artifacts.reports and read_table without ask-first.");
+      }
+      try {
+        // Parse just the body without executing it. Module syntax alone allows closing execute early.
+        compileFunction(body, ["context"]);
+      } catch {
+        throw new FunctionError("function.invalid", "Provide only the JavaScript body of the formatter.");
+      }
+      await tables.read(this.owner(), projectRoot, { table, limit: 0 });
+      // Changed code gets a new id so it cannot change an already published report.
+      const id = reportPrefix(agentId, reportId) + sha256(body).slice(0, 20);
+      const definition: FunctionDefinition = {
+        id, name: `Report for ${agentId}/${reportId}`.slice(0, 120), kind: "tool", timeout_ms: 5000,
+        tool_name: id, tool_description: "Format a project table for a live report.",
+        input_schema: { type: "object" }, capabilities: [], bindings: [],
+        source: `export const access = {};\nexport default function execute(context) {\n${body}\n}\n`,
+      };
+      const actor = { source: "api", author: "create_report_function" } as const;
+      try {
+        await functions.create(projectRoot, definition, actor, { format: "yaml" });
+      } catch (error) {
+        if (!isFunctionError(error) || error.code !== "function.exists") throw error;
+        const found = await functions.get(projectRoot, id);
+        if (found.issues.length || !found.definition || !sameFunctionDefinition(found.definition, definition)) {
+          throw new AgentError("agent.conflict", "The existing report function has local changes.");
+        }
+      }
+      const attachments = current.tools.functions ?? [];
+      const existing = attachments.find((fn) => fn.id === id);
+      if (existing) {
+        if (existing.chat !== false || existing.grants.length) throw new AgentError("agent.conflict", "The report attachment has changed.");
+        return id;
+      }
+      const attachment = { id, chat: false, grants: [] };
+      const next = { ...current, tools: { ...current.tools, functions: [...attachments, attachment] } };
+      const issues = await this.functionAttachmentIssues(projectRoot, next);
+      if (issues.length) throw new AgentError("agent.invalid", "Could not attach the report function", issues);
+      const yaml = await this.editAgentYaml(projectRoot, row, (raw) => {
+        const tools = raw.tools as Record<string, unknown>;
+        tools.functions = [...(Array.isArray(tools.functions) ? tools.functions : []), attachment];
+      });
+      await this.writeRevision(projectRoot, next, actor, `Attach formatter for ${reportId}`, null, yaml);
+      return id;
+    });
+  }
+
+  async pruneReportDrafts(
+    projectRoot: string, projectId: string, agentId: string, reportId: string, manifest: unknown,
+    functions: FunctionService, artifacts: ArtifactStorePort,
+  ): Promise<void> {
+    const prefix = reportPrefix(agentId, reportId);
+    const bindings = (manifest as { bindings?: { function: string }[] } | undefined)?.bindings;
+    const published = Array.isArray(bindings) && bindings.find((b) => b.function?.startsWith(prefix));
+    if (!published) return;
+    await this.exclusive(projectRoot, async () => {
+      await this.sync(projectRoot);
+      const { row, revision } = await this.currentRevision(projectRoot, agentId);
+      const current = revision.definition;
+      if (row.issues.length || !grantedStageflowTools(current.tools.stageflow).includes("create_report_function")) return;
+      const attached = current.tools.functions ?? [];
+      const index = attached.findIndex((fn) => fn.id === published.function);
+      if (index <= 0) return;
+      // A newer draft may still be waiting for publication. Retained versions can share a formatter.
+      const candidates = attached.slice(0, index).filter((fn) => fn.id.startsWith(prefix) && fn.chat === false && !fn.grants.length);
+      if (!candidates.length) return;
+      const unused = new Set(candidates.map((fn) => fn.id));
+      const keepReferenced = (versions: readonly { manifest_json: string | null }[]) => {
+        for (const version of versions) {
+          if (!version.manifest_json?.includes(prefix)) continue;
+          for (const binding of JSON.parse(version.manifest_json).bindings ?? []) unused.delete(binding.function);
+        }
+      };
+      // Only check other reports when this report's own history leaves an apparent orphan.
+      const key = artifactStorageKey(projectId, `agent:${agentId}`, reportId);
+      keepReferenced(await artifacts.listVersions(this.owner(), key));
+      if (!unused.size) return;
+      keepReferenced(await artifacts.listStoredVersions(this.owner()));
+      const drafts = new Map<string, string>();
+      for (const id of unused) {
+        const created = await functions.getRevision(projectRoot, id, 1);
+        if (created.author !== "create_report_function" || created.source !== "api") continue;
+        const file = await readFunctionFile(projectRoot, id);
+        if (!file.missing && file.text === created.yaml) drafts.set(id, created.yaml);
+      }
+      if (!drafts.size) return;
+      const next = { ...current, tools: { ...current.tools, functions: attached.filter((fn) => !drafts.has(fn.id)) } };
+      const yaml = await this.editAgentYaml(projectRoot, row, (raw) => {
+        const tools = raw.tools as Record<string, unknown>;
+        tools.functions = (tools.functions as { id: string }[]).filter((fn) => !drafts.has(fn.id));
+      });
+      await this.writeRevision(projectRoot, next, { source: "api", author: "create_report_function" }, `Remove unused drafts for ${reportId}`, null, yaml);
+      for (const [id, expectedYaml] of drafts) {
+        try {
+          await functions.delete(projectRoot, id, expectedYaml);
+        } catch (error) {
+          if (!isFunctionError(error) || error.code !== "function.in_use") throw error;
+        }
+      }
+    }).catch(() => console.warn("Skipped report draft cleanup after publication"));
+  }
+
   /* ---------- schedules ---------- */
 
   async scheduleArtifact(
@@ -1895,13 +2024,10 @@ export class AgentService {
       if (!parsed.ok) throw new AgentError("agent.invalid", "Invalid schedule", parsed.issues);
       let number = row.currentRevision;
       if (!sameDefinition(current, parsed.value)) {
-        // A comment-only edit updates the file hash without creating a revision.
-        const text = await readFile(this.file(projectRoot, agentId), "utf8");
-        if (sha256(text) !== row.fileHash) throw new AgentError("agent.conflict", "Agent file changed. Retry the schedule edit.");
-        const raw = parseYaml(text);
-        if (next.schedule) raw.schedule = next.schedule;
-        else delete raw.schedule;
-        const yaml = renderCatalogYaml(text, raw, { keepUnknownTopLevel: false });
+        const yaml = await this.editAgentYaml(projectRoot, row, (raw) => {
+          if (next.schedule) raw.schedule = next.schedule;
+          else delete raw.schedule;
+        });
         number = await this.writeRevision(
           projectRoot, parsed.value, { source: "api", author: "schedule_artifact" },
           timing ? `Schedule refresh of ${id}` : `Remove refresh schedule for ${id}`, null, yaml,
