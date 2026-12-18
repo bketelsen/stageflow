@@ -21,7 +21,8 @@ import {
   type AgentDefinition,
   type AgentIssue,
 } from "../config/loadAgent.js";
-import { attachmentIssuesFromFiles, readFunctionFile } from "../config/loadFunction.js";
+import { isFunctionError, type FunctionService } from "../functions/service.js";
+import { attachmentIssuesFromFiles, readFunctionFile, sameFunctionDefinition, type FunctionDefinition } from "../config/loadFunction.js";
 import { agentThreadKey, inboundDedupeKey, sessionThreadKey, type AgentInboundMessage } from "./communications/port.js";
 import {
   MemoryInboundEventStore,
@@ -44,7 +45,7 @@ import { consumerChannelIssues, publicChatVisitorNote, publicToolsIdentityIssues
 import { agentMemoryIssues } from "../memory/agentIssues.js";
 import { diffLines, type DiffLine } from "./lineDiff.js";
 import { exportTurnsToOtlp } from "./otlpExport.js";
-import { canApprove, canScheduleRefresh, effectiveAskFirst, isToolGranted, requiresAskFirst } from "./policy.js";
+import { canApprove, canBindTable, canScheduleRefresh, effectiveAskFirst, isToolGranted, requiresAskFirst } from "./policy.js";
 import {
   agentProjectKey,
   type AgentApproval,
@@ -1857,6 +1858,61 @@ export class AgentService {
     return { state: "submitted", resent: true };
   }
 
+  private async editAgentYaml(projectRoot: string, row: AgentDefinitionRow, edit: (raw: Record<string, unknown>) => void) {
+    // A comment-only edit updates the file hash without creating a revision.
+    const text = await readFile(this.file(projectRoot, row.agentId), "utf8");
+    if (sha256(text) !== row.fileHash) throw new AgentError("agent.conflict", "Agent file changed. Retry the edit.");
+    const raw = parseYaml(text);
+    edit(raw);
+    return renderCatalogYaml(text, raw, { keepUnknownTopLevel: false });
+  }
+
+  async createReportFunction(projectRoot: string, agentId: string, reportId: string, body: string, functions: FunctionService) {
+    return this.exclusive(projectRoot, async () => {
+      await this.sync(projectRoot);
+      const { row, revision } = await this.currentRevision(projectRoot, agentId);
+      const current = revision.definition;
+      if (row.issues.length) throw new AgentError("agent.invalid", "Fix the agent file before attaching a report", row.issues);
+      if (!grantedStageflowTools(current.tools.stageflow).includes("create_report_function") || !canBindTable(current)) {
+        throw new AgentError("agent.tool_not_granted", "Reports require artifacts.reports and read_table without ask-first.");
+      }
+      // Changed code gets a new id so it cannot change an already published report.
+      const id = "report_" + sha256(JSON.stringify([agentId, reportId, body])).slice(0, 20);
+      const definition: FunctionDefinition = {
+        id, name: `Report for ${agentId}/${reportId}`.slice(0, 120), kind: "tool", timeout_ms: 5000,
+        tool_name: id, tool_description: "Format a project table for a live report.",
+        input_schema: { type: "object" }, capabilities: [], bindings: [],
+        source: `export const access = {};\nexport default function execute(context) {\n${body}\n}\n`,
+      };
+      const actor = { source: "api", author: "create_report_function" } as const;
+      try {
+        await functions.create(projectRoot, definition, actor, { format: "yaml" });
+      } catch (error) {
+        if (!isFunctionError(error) || error.code !== "function.exists") throw error;
+        const found = await functions.get(projectRoot, id);
+        if (found.issues.length || !found.definition || !sameFunctionDefinition(found.definition, definition)) {
+          throw new AgentError("agent.conflict", "The existing report function has local changes.");
+        }
+      }
+      const attachments = current.tools.functions ?? [];
+      const existing = attachments.find((fn) => fn.id === id);
+      if (existing) {
+        if (existing.chat !== false || existing.grants.length) throw new AgentError("agent.conflict", "The report attachment has changed.");
+        return id;
+      }
+      const attachment = { id, chat: false, grants: [] };
+      const next = { ...current, tools: { ...current.tools, functions: [...attachments, attachment] } };
+      const issues = await this.functionAttachmentIssues(projectRoot, next);
+      if (issues.length) throw new AgentError("agent.invalid", "Could not attach the report function", issues);
+      const yaml = await this.editAgentYaml(projectRoot, row, (raw) => {
+        const tools = raw.tools as Record<string, unknown>;
+        tools.functions = [...(Array.isArray(tools.functions) ? tools.functions : []), attachment];
+      });
+      await this.writeRevision(projectRoot, next, actor, `Attach formatter for ${reportId}`, null, yaml);
+      return id;
+    });
+  }
+
   /* ---------- schedules ---------- */
 
   async scheduleArtifact(
@@ -1895,13 +1951,10 @@ export class AgentService {
       if (!parsed.ok) throw new AgentError("agent.invalid", "Invalid schedule", parsed.issues);
       let number = row.currentRevision;
       if (!sameDefinition(current, parsed.value)) {
-        // A comment-only edit updates the file hash without creating a revision.
-        const text = await readFile(this.file(projectRoot, agentId), "utf8");
-        if (sha256(text) !== row.fileHash) throw new AgentError("agent.conflict", "Agent file changed. Retry the schedule edit.");
-        const raw = parseYaml(text);
-        if (next.schedule) raw.schedule = next.schedule;
-        else delete raw.schedule;
-        const yaml = renderCatalogYaml(text, raw, { keepUnknownTopLevel: false });
+        const yaml = await this.editAgentYaml(projectRoot, row, (raw) => {
+          if (next.schedule) raw.schedule = next.schedule;
+          else delete raw.schedule;
+        });
         number = await this.writeRevision(
           projectRoot, parsed.value, { source: "api", author: "schedule_artifact" },
           timing ? `Schedule refresh of ${id}` : `Remove refresh schedule for ${id}`, null, yaml,

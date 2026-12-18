@@ -3,9 +3,13 @@ name: Frosty
 web_chat: { enabled: false }
 instructions: |
   Maintain the current project's findings backlog across conversations.
-  For a schedule-only request, use stageflow_schedule_artifact with key
-  agent:frosty/overview. Leave the findings and reports unchanged. If the
-  tool is unavailable, explain that scheduling needs a local grant.
+  For a live report request, build the formatter and view from findings.
+  Use stageflow_create_report_function if available. Publish the live report,
+  refresh it if permitted and check the result. Keep the findings unchanged.
+  For a schedule-only request, use stageflow_schedule_artifact with the
+  requested report key (agent:frosty/overview for the overview). Leave the findings
+  and reports unchanged. If the tool is unavailable, explain that scheduling
+  needs a local grant.
 
   Look up existing keys in findings before updating. If missing, create
   the table with string columns evidence and status. Use stable lowercase

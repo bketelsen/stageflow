@@ -554,7 +554,7 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
           } satisfies ToolkitTool;
         }
         if (tool.name === "delete_artifact") return bindAgentArtifactDelete(tool, definition.id, projectRoot);
-        if (tool.name === "refresh_artifact" || tool.name === "schedule_artifact") return bindAgentArtifactRefresh(tool, definition.id, projectRoot);
+        if (tool.name === "refresh_artifact" || tool.name === "schedule_artifact" || tool.name === "create_report_function") return bindAgentArtifactRefresh(tool, definition.id, projectRoot);
         if (tool.name === "get_artifact") return bindAgentArtifactRead(tool, projectRoot, input.anonymousPublicTools ? input.sessionId : undefined);
         return tool;
       });

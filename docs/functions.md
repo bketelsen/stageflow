@@ -251,6 +251,8 @@ tools:
         - id: env_note_label
 ```
 
+An agent with [report authoring](mcp.md#artifact-tools) can create a function from a JavaScript body that receives `context` and returns JSON. The Host sets a five-second timeout, empty access and grants, and `chat: false`. It saves a project function file and updates the agent YAML. Retrying the same body for the same agent and report reuses the formatter. Changing the body creates a separate function so an existing report keeps working until republished. A conflicting local edit stops reuse. Saving, attaching, publishing and refreshing are separate writes. An interrupted attempt or a revision can leave unused functions and attachments in the project.
+
 On an agent, set `chat: false` beside the attachment's `id` to use the function only for live artifact bindings. For example, `{ id: frosty_overview, chat: false }` allows a read-only dashboard to use the function. The Host leaves its name, schema and description out of the chat tools and artifact guidance. The attachment still needs grants for any capabilities. Existing sessions keep their pinned revisions.
 
 By default, the model calls a tool by its `tool_name`. Stages on the Claude and Cursor backends cannot call function tools, because the model would see a prefixed name. A stage that attaches one fails preflight with that reason.

@@ -407,6 +407,7 @@ describe("origin approval is operator-only", () => {
     ];
     expect(names.filter((name) => /approve|revoke|origin/i.test(name))).toEqual([]);
     expect(describeToolkit().toolsets.find((toolset) => toolset.id === "artifacts")?.tools.sort()).toEqual([
+      "create_report_function",
       "delete_artifact",
       "get_artifact",
       "promote_artifact",

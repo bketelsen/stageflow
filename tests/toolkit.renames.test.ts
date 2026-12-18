@@ -24,8 +24,8 @@ describe("tool rename table", () => {
     }
   });
 
-  it("defines exactly 67 consolidated tools", () => {
-    expect(distinctNewToolNames().length).toBe(67);
+  it("defines exactly 68 consolidated tools", () => {
+    expect(distinctNewToolNames().length).toBe(68);
   });
 
   it("gives every absorbed old tool the same risk and operatorOnly on each new tool", () => {
