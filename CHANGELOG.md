@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The [Frosty delivery example](examples/frosty/README.md#try-a-delivery-without-publishing) lets an operator approve a draft and run an implementation stage with automatic repairs in a separate Git checkout.
 - Frosty can [configure repository watches in chat](examples/frosty/README.md#ask-frosty-to-watch-repositories). The optional hourly worker checks due repositories and flags PR or CI counts without calling a model.
 - The [Frosty example](examples/frosty/README.md#read-public-frostyard-activity) imports public Frostyard issue and PR links and recent default-branch Actions results. Collection runs locally without a GitHub token or model call.
 - `sf backup` and `sf archive` include [local project tables](docs/data-directory.md#back-up-archive-or-export). `sf restore` replaces matching databases and keeps unrelated ones. `--db-only` still saves just `state.db`. Update rollback leaves current table rows in place.

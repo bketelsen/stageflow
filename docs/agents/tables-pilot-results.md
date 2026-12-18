@@ -194,3 +194,15 @@ We repeated the public import with the default-branch filter and no contributor 
 On a second project we ran the [watch worker](../../examples/frosty/README.md#ask-frosty-to-watch-repositories) with networking off. Three eligible repositories started paused. We connected Qwen and asked for a six-hour watch on one repository with a threshold of two open PRs or one failed default-branch run. Frosty read the plan table, changed that one row and read it back. An operator-started systemd oneshot collected the repository and flagged two open PRs. After a Host restart with the VM network disconnected, starting the same unit succeeded with the original observation and next due time. The other two watches stayed paused. Findings remained empty.
 
 The operator supplied the hourly timer and the repository list. We manually started the timer’s service for both checks. We did not wait six hours. Offline tests advance the last observation into the past to check catch-up and cover failure, replay, disabled agents and ask-first.
+
+## Start a checked delivery dry run
+
+In a disposable Incus VM we used a tiny Git repository with a CommonJS function. The operator asked Frosty to draft the behavior of a string formatter, including how to handle whitespace, hyphens and punctuation. Qwen stored the draft in `delivery_specs` and read it back. We clarified the starter instructions after seeing the model recover from an omitted column declaration and an attempted key filter.
+
+We previewed the exact plan with the [delivery helper](../../examples/frosty/README.md#try-a-delivery-without-publishing), supplied its digest as the test operator and verified the resulting run through the Host. Qwen edited one file in the disposable checkout. The Host ran the acceptance command and the run succeeded. In a second trial we asked the model to consult the operator about an implementation choice. The run waited for a free-text answer, resumed with the requested block body and passed the same tests. Neither checkout had a Git remote. The source stayed clean.
+
+An offline test changed the draft, command and base separately. Each change invalidated the old preview before a stage ran. A scripted agent then repaired a failed check on its second attempt. A check that always failed stopped after the initial attempt and three corrections.
+
+For a separate live recovery drill we allowed generated build output in the spec, asked Qwen to submit source first and deliberately omitted a build prerequisite. The Host’s acceptance command reported the missing output. Qwen kept the source edit and prepared the missing build output in the same checkout. The Host recorded `acceptance` as failed on attempt 1 and passed on attempt 2. The run succeeded without a new approval or a weaker check.
+
+This is an operator-run preview and dry run. The digest binds the content supplied to the helper. It is not a signed approval. The test VM had no GitHub credentials. We did not attempt independent review, publication or delivery into a live repository.

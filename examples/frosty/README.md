@@ -89,6 +89,33 @@ Run `systemctl --user daemon-reload` and `systemctl --user enable --now frosty-w
 - Read `last_pass` on the `worker` row to see when the most recent pass finished, even with all watches paused or a repository error. A disabled agent skips the pass and logs why. A stale timestamp can also mean the Host was unreachable. Check the journal before assuming the timer stopped.
 - Read `last_success`, `next_due`, `attention` and `error` together. On fetch failure the old snapshot remains, other repositories continue and the process exits unsuccessfully. The next tick retries. If the Host itself is unavailable, check the service log. Ask Frosty to pause a watch to stop future checks. The worker never changes `findings`.
 
+## Try a delivery without publishing
+
+This local pilot starts a real Stageflow implementation stage. It stops at a checked working tree. Independent review, a trusted publisher and merge are still ahead.
+
+Use a disposable development VM with a running Host and a trusted test repository. Run the helper on that VM as the same user as the Host. The Host and helper must see the same paths. The stage can run shell commands and the approved check runs repository code. The separate Git checkout isolates ordinary edits. The stage still has the filesystem and network access of its execution environment. Keep push credentials off the VM and restrict network access to what the trial needs.
+
+1. Ask Frosty “Draft a delivery spec under key slug. Change only the CommonJS function in slug.cjs. Lowercase labels, collapse whitespace and hyphens to one hyphen, strip edge hyphens, and preserve other characters. Include examples.” Revise in chat as needed. The draft lives in `delivery_specs`.
+2. Choose the source repository, model and a repeatable local acceptance command yourself. The check runs in the new checkout. Use a meaningful command with a nonzero exit on failure. A fresh checkout has only committed files, so include any necessary setup in the approved instructions or command. Keep secrets out of the plan.
+3. Preview with the same Host settings as the other examples. `SOURCE` is the registered project containing Frosty. `REPO` is a separate local Git repository at the desired base commit. In this example it already has a Node test suite.
+
+```bash
+delivery=(node examples/frosty/delivery.mjs "$SOURCE" "$REPO" slug --model "$MODEL" --check 'node --test')
+"${delivery[@]}"
+```
+
+Review the complete printed plan, including the scope, check and base. The preview starts no stage. To authorize this dry run, copy its printed `approval` value into the second command.
+
+```bash
+"${delivery[@]}" --approve REPLACE_WITH_APPROVED_SHA256
+```
+
+The helper reads the draft and source HEAD again. The plan pins the command text. Use checks from the base commit or a trusted fixture because external files can change independently. A changed plan needs a new preview. The approved text and digest travel in the run’s task input. The digest compares content. It does not authenticate an approver or prevent a second launch. Do not auto-pipe it into the approval command. If the connection drops, check Pipeline runs before starting again.
+
+Open the returned run link. Stageflow runs the check on each successful candidate. A failed check sends evidence to a fresh attempt in the same working tree, up to three corrections after the first attempt. The agent can try another approach, reproduce a failure, fix a prerequisite within scope or ask for guidance in the Inbox. A scope change needs a revised draft and approval. An exhausted run stays failed. This limit applies to automatic verification repairs in one run. A separate launch starts its own budget.
+
+Inspect the returned checkout with `git status --short` and `git diff BASE` using the preview’s base commit. Check new files too. The helper sets no remote and has no publish step. It keeps the checkout under the project for inspection. Remove it when finished.
+
 ## Export and review
 
 ```bash
