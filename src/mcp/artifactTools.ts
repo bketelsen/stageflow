@@ -4,7 +4,12 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { runEffect } from "../effect/runEffect.js";
 import { ArtifactContentError, readArtifactContent, type ArtifactContentBody } from "../artifacts/content.js";
 import { isLiveKind } from "../artifacts/kinds.js";
-import { artifactStorageKey } from "../artifacts/keys.js";
+import { AGENT_ID_PATTERN } from "../agents/agentId.js";
+import { isAgentError } from "../agents/errors.js";
+import { defaultAgentProjectRoot } from "../agents/projectRoot.js";
+import { parseOwnerKey } from "../artifacts/owners.js";
+import { CatalogPathError, catalogPathErrorBody, resolveWritableCatalogRoot } from "../config/catalogRelativePath.js";
+import { ARTIFACT_ID_PATTERN, artifactStorageKey } from "../artifacts/keys.js";
 import { ArtifactPublishError } from "../artifacts/limits.js";
 import { deletePublishedArtifact, publishArtifact, type PublishRequest } from "../artifacts/publish.js";
 import { promoteSessionArtifact } from "../artifacts/sessionScope.js";
@@ -88,6 +93,14 @@ const saveArtifactSchema = z.object({
 const deleteArtifactSchema = z.object({
   key: z.string(),
   project_root: z.string().optional(),
+});
+
+const scheduleArtifactSchema = z.strictObject({
+  key: z.string(),
+  project_root: z.string().optional(),
+  cron: z.string().trim().min(1).optional(),
+  timezone: z.string().trim().min(1).optional(),
+  remove: z.boolean().optional(),
 });
 
 const refreshArtifactSchema = z.object({
@@ -400,6 +413,43 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
         ) {
           return failureResult(error);
         }
+        throw error;
+      }
+    },
+  );
+
+  server.registerTool(
+    "schedule_artifact",
+    {
+      description: "Requires artifacts.schedule on the agent. Refresh agent:<agent-id>/<artifact-id> via key, five-field cron (15 min minimum) and optional IANA timezone. Cancel with key and remove true.",
+      inputSchema: scheduleArtifactSchema,
+    },
+    async ({ key, project_root, cron, timezone, remove }) => {
+      const parts = parseArtifactShowKey(key);
+      const owner = parts && parseOwnerKey(parts.ownerKey);
+      if (!parts || owner?.kind !== "agent" || !AGENT_ID_PATTERN.test(owner.agent) || !ARTIFACT_ID_PATTERN.test(parts.id)) {
+        return schemaError("Use agent:<agent-id>/<artifact-id>");
+      }
+      if (remove ? cron !== undefined || timezone !== undefined : cron === undefined) {
+        return schemaError("Pass cron and optional timezone, or remove true");
+      }
+      if (timezone) {
+        try {
+          new Intl.DateTimeFormat("en", { timeZone: timezone });
+        } catch {
+          return schemaError("Use an IANA timezone such as Europe/London");
+        }
+      }
+      if (!deps.agentService) return textResult({ code: "agent.store_unavailable" }, true);
+      try {
+        const fallback = defaultAgentProjectRoot(deps.cwd);
+        const root = !project_root || project_root === fallback ? fallback
+          : (await resolveWritableCatalogRoot({ store: deps.store, bootCwd: deps.cwd }, project_root)).wireRoot.path;
+        const timing = cron === undefined ? null : { cron, ...(timezone ? { timezone } : {}) };
+        return textResult({ key, ...await deps.agentService.scheduleArtifact(root, owner.agent, parts.id, timing) });
+      } catch (error) {
+        if (error instanceof CatalogPathError) return textResult(catalogPathErrorBody(error), true);
+        if (isAgentError(error)) return textResult({ code: error.code, message: error.message, issues: error.issues }, true);
         throw error;
       }
     },

@@ -412,6 +412,7 @@ describe("origin approval is operator-only", () => {
       "promote_artifact",
       "refresh_artifact",
       "save_artifact",
+      "schedule_artifact",
     ]);
   });
 

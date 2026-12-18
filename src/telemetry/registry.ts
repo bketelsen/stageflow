@@ -99,6 +99,7 @@ const AGENT_ERROR_CODES = [
   "agent.ui_action_unknown",
   "agent.ui_args_invalid",
   "agent.ui_artifact_not_found",
+  "agent.schedule_artifact_unavailable",
   "agent.tool_not_granted",
   "agent.approval_not_required",
   "agent.approval_not_pending",

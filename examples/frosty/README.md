@@ -115,3 +115,11 @@ schedule:
 ```
 
 Frosty gets one schedule. This replaces any scheduled chat. The timer formats the current findings even with the dashboard closed. It does not scan repositories, send a message or use the chat model. Check the last refresh time on the overview. To pause, remove the schedule or disable Frosty. Sharing the folder leaves the schedule and the extra permission behind.
+
+### Let Frosty set the time
+
+Once the live overview exists, grant **Schedule a report** (`artifacts.schedule`) as well as **Refresh artifacts** (`artifacts.refresh`). The package leaves both permissions local. Leave refresh and table reads off ask-first. You can keep ask-first on `stageflow.schedule_artifact` to approve the change in the Inbox.
+
+Start a new conversation and ask “Please schedule my existing `agent:frosty/overview` to refresh every Sunday at 9 am UTC. Keep the report as it is.” Check **Edit agent → Schedule**. Ask “Move that refresh to noon UTC” or “Cancel the refresh for `agent:frosty/overview`” in the same conversation.
+
+The scheduling tool updates the schedule in the agent's YAML file. It accepts five-field cron expressions with at least 15 minutes between scheduled times. Use the editor for faster refreshes. It leaves a chat schedule or another report's schedule alone. Frosty's separate publishing permission still lets it publish a new version of the dashboard. To review those changes before publication, put `publish_artifact` on ask-first.

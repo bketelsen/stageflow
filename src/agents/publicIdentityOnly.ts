@@ -18,6 +18,7 @@ export const PUBLIC_IDENTITY_ONLY_STAGEFLOW_TOOLS: ReadonlySet<string> = new Set
   "calibrate_eval_grader",
   // Change the Host's setup or secrets.
   "save_agent",
+  "schedule_artifact",
   "set_agent_enabled",
   "archive_agent",
   "save_connection",

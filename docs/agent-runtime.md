@@ -74,6 +74,7 @@ An agent can be given Stageflow's own tools (the ones in [MCP tools](mcp.md#tool
 | `artifacts.read` | `stageflow_get_artifact` with `list: true`, `stageflow_get_artifact` with `view: record`, `versions`, `content`, or `data` | Read. Ask-first id `stageflow.get_artifact`. The model calls `stageflow_get_artifact`. Reading is project-wide. `view: data` returns current snapshots for `live.declarative` and `artifact.not_live` for a static artifact. |
 | `artifacts.write` | `publish_artifact` | Write. Ask-first id `publish_artifact`. The model calls `publish_artifact`. The session tool is bound to this agent and to this session's project. The Host MCP tool `save_artifact` is not given to the agent, because that tool lets the caller choose an owner. |
 | `artifacts.cleanup` | `stageflow_delete_artifact` | Destructive. Ask-first id `stageflow.delete_artifact`. The model calls `stageflow_delete_artifact`. An agent can delete only an artifact it owns in the session's project. Another owner's key, or a `project_root` other than that project, is `artifact.not_found` and nothing is deleted. Omitting `project_root` still deletes only in the session's project. |
+| `artifacts.schedule` | `stageflow_schedule_artifact` | Set, move or cancel the refresh schedule for a live artifact this agent owns in this project. Ask-first id `stageflow.schedule_artifact`. Anonymous visitors never receive it. |
 | `artifacts.refresh` | `stageflow_refresh_artifact` | External. Ask-first id `stageflow.refresh_artifact`. The model calls `stageflow_refresh_artifact`. An agent can refresh only a live artifact it owns in the session's project. Another owner's key, or a `project_root` other than that project, is `artifact.not_found` and nothing runs. |
 
 Rules:
@@ -81,7 +82,7 @@ Rules:
 - **Only a person decides.** Gates and approvals (`gates.decide`) cannot be granted, so one agent can never approve or deny another's action (`agent.stageflow_operator_only`).
 - **Destructive tools have their own groups**, so ticking "Run and recover pipelines" never selects `delete_runs`.
 - **An agent cannot hand out more than it holds.** `save_agent` with `mode: create`, `mode: update`, or `from_revision: true` and `set_agent_enabled` with `enabled: true` called by an agent refuse any grant it does not itself hold (tools, MCP tools, skills, the browser), and refuse a copy that would drop an ask-first the caller is bound by.
-- **No self-service.** An agent cannot edit or archive itself.
+- **Agent settings.** An agent cannot use `save_agent` or `archive_agent` on itself. With `artifacts.schedule`, it can change only its live report schedule. It cannot replace a chat schedule or a different report. See [artifact tools](mcp.md#artifact-tools).
 - **Web chat warning.** A web-chat agent that can read agent sessions gets `agent.web_chat_reads_conversations`, because those hold visitors' messages.
 - The serving list for the console is `GET /api/agents/stageflow-tools`. The console turns on ask-first for every non-read tool when you tick a group.
 

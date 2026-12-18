@@ -35,6 +35,7 @@ export type ToolGroupId =
   | "artifacts.read"
   | "artifacts.write"
   | "artifacts.refresh"
+  | "artifacts.schedule"
   | "artifacts.cleanup";
 
 export type ToolGroup = {
@@ -106,6 +107,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   { id: "functions.cleanup", title: "Delete functions", summary: "Delete a function that nothing references. Destructive." },
   { id: "artifacts.read", title: "Look at artifacts", summary: "List artifacts and read a record, its versions, or its content." },
   { id: "artifacts.write", title: "Publish artifacts", summary: "Publish a static artifact for a stage or agent owner." },
+  { id: "artifacts.schedule", title: "Schedule a report", summary: "Set or remove a recurring refresh of this agent’s live artifact." },
   { id: "artifacts.refresh", title: "Refresh artifacts", summary: "Refresh a live artifact now. External." },
   { id: "artifacts.cleanup", title: "Delete artifacts", summary: "Delete a published artifact and every version. Destructive." },
 ];
@@ -207,6 +209,7 @@ export const TOOL_META: Readonly<Record<string, ToolMeta>> = {
 
   get_artifact: t("artifacts.read", "read", "artifacts"),
   save_artifact: t("artifacts.write", "write", "artifacts"),
+  schedule_artifact: t("artifacts.schedule", "external", "artifacts"),
   refresh_artifact: t("artifacts.refresh", "external", "artifacts"),
   delete_artifact: t("artifacts.cleanup", "destructive", "artifacts"),
   promote_artifact: t("artifacts.write", "write", "artifacts", true),

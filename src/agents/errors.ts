@@ -16,6 +16,7 @@ export type AgentErrorCode =
   | "agent.ui_action_unknown"
   | "agent.ui_args_invalid"
   | "agent.ui_artifact_not_found"
+  | "agent.schedule_artifact_unavailable"
   | "agent.tool_not_granted"
   | "agent.approval_not_required"
   | "agent.approval_not_pending"
@@ -51,6 +52,7 @@ const STATUS: Partial<Record<AgentErrorCode, number>> = {
   "agent.ui_action_unknown": 422,
   "agent.ui_args_invalid": 422,
   "agent.ui_artifact_not_found": 404,
+  "agent.schedule_artifact_unavailable": 404,
   "agent.limit_reached": 409,
   "agent.model_timeout": 504,
   "agent.approval_forbidden": 403,
