@@ -33,3 +33,13 @@ These were synthetic examples. The pilot database is outside Stageflow’s curre
 A fresh Incus VM passed typecheck, both builds and 313 focused tests across 28 files with only loopback available. SQLite and memory ran the same table contract tests. A separate SQLite check put a single match at the end of 10,000 small rows and requested one matching row. Following the cursor through 49 empty pages returned the match on page 50. The slowest page took about 1.6 ms in that run. This measures a small-row example, with no concurrent writers.
 
 After reconnecting the guest, we repeated the Qwen trial with a new Pi home and project. Frosty recovered from the first missing-table response by creating the table. It chose keys ending in `#flaky-tests` and reused them in the new session after the restart. The final write patched only `evidence` for both rows. Report 3 showed Alpha deferred until the next release for the new runner and Beta open. The three turns required no approvals.
+
+## Sharing trial
+
+The [Frosty example](../../examples/frosty/README.md) exports an agent definition and the evolved findings schema with a checksum inventory. The receiving operator selects the model and enables the agent locally. Inspect prompt text and column names before sharing. The checksum verifies the files against the inventory, so the sender still needs to be trusted.
+
+We ran the walkthrough in a separate Debian 13 Incus VM. Typecheck, both builds and 20 focused tests passed with loopback only. The integration test used different model IDs in the two projects, edited the same key independently, and detected a modified package.
+
+With the guest reconnected, Qwen tracked Alpha and Beta and deferred Alpha in the source project. We exported the four columns and installed Frosty disabled in a second registered root. The destination had zero rows and no backlog artifact. After local enablement, Qwen published a zero-count report, then recorded Alpha as open with log 99. The original two rows and original report text were unchanged. The two installations chose slightly different problem keys (`flaky-tests` and `flaky-test`). Use a shared naming convention if you need to compare findings across installations.
+
+Finally, a new Host with a fresh home, a third project, a control token and default stateful MCP installed the same folder without any local model selection. Frosty remained disabled. Re-exporting produced identical files. This checks installation across Hosts. Both live conversations ran on the first Host.
