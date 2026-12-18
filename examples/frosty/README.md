@@ -42,6 +42,52 @@ Run one import at a time per project. Each successful repository gets one write 
 - Filter by that `snapshot` for current details. Follow `next_key` until absent. A run records the branch filter, commit and conclusion or current status. It does not establish whether a PR is ready to merge.
 - Use the `ref` field and `url` to identify an item. Each repository uses one summary row and reuses up to 110 detail slots. Slots left over from a longer page become empty `stale` rows. Never use a slot key as a finding key. Disappearance from a page does not establish closure. A report bound to the table sees only its first page, so check for partial results.
 
+## Ask Frosty to watch repositories
+
+The optional worker runs the same collector on an operator timer. Frosty can choose an interval and thresholds for each repository in the operator’s command. The routine is a table row. There is no model call during a check, no GitHub token, and no general code execution grant. It leaves the agent’s own report schedule available.
+
+1. Enable Frosty using the updated starter instructions. Existing installations can copy the watch paragraph from [the fixture](../../tests/fixtures/agents/frosty.agent.yaml). The worker checks the agent’s enablement and requires both table tools without ask-first at the start of each pass.
+2. Choose the repositories and run the command below once. A new repository starts paused. Only names supplied on the command line can be fetched. Anyone able to edit this project’s tables can change the watch settings within that list.
+3. Ask “Watch frostyard/chairlift every six hours. Flag two or more open PRs or at least one failed run.” Run the same command again, then ask “Read github_watch. What needs attention, and when did it last succeed?”
+4. To automate, run that command hourly with your scheduler. Use the same checkout, Host URL and local control-token environment. Keep one worker per project. A Linux example follows.
+
+```bash
+node examples/frosty/github.mjs --due "$SOURCE" chairlift firn snosi
+```
+
+Example systemd user units in `~/.config/systemd/user/`. Substitute absolute paths. Point the optional environment file at a private file containing your Host settings, outside the checkout.
+
+```ini
+# frosty-watch.service
+[Unit]
+Description=Check Frostyard watches
+
+[Service]
+Type=oneshot
+WorkingDirectory=/path/to/stageflow
+EnvironmentFile=-%h/.config/frosty-watch.env
+ExecStart=/path/to/node examples/frosty/github.mjs --due /path/to/project chairlift firn snosi
+```
+
+```ini
+# frosty-watch.timer
+[Unit]
+Description=Check which Frostyard repositories are due
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Run `systemctl --user daemon-reload` and `systemctl --user enable --now frosty-watch.timer`. Check `journalctl --user -u frosty-watch.service`. Stop future checks with `systemctl --user disable --now frosty-watch.timer`. A user timer needs the user manager running. A saved plan alone never starts a timer.
+
+- `github_watch` uses lowercase `owner/repo` keys. Change `enabled`, `every_hours` (whole hours), `min_prs` or `min_failures` in chat. Zero disables that condition. Both counts describe the collected pages. Only the Actions conclusion `failure` counts as a failure.
+- On each pass the worker re-evaluates thresholds against the most recent successful import. A manual import also counts. The next check is due on the UTC hour, measured from the hour of that import. A missed interval catches up once. After a crash, the saved repository row determines whether another fetch is due.
+- Read `last_success`, `next_due`, `attention` and `error` together. On fetch failure the old snapshot remains, other repositories continue and the process exits unsuccessfully. The next tick retries. If the Host itself is unavailable, check the service log. Ask Frosty to pause a watch to stop future checks. The worker never changes `findings`.
+
 ## Export and review
 
 ```bash

@@ -186,3 +186,11 @@ We tried the [operator-run GitHub import](../../examples/frosty/README.md#read-p
 In the initial trial, before narrowing Actions to the default branch and dropping titles, the three repository snapshots held 20 open issues, two open pull requests and 30 recent Actions runs. Frosty identified eight successes and two cancellations for one repository, cited a cancelled run and called out the partial run history. After we added summary counts to repository rows, a fresh installation answered which repositories had open PRs in two table reads. It linked both PRs in the correct repository and gave the observation times. The findings table stayed empty. A network-disconnected backup contained the table databases for both installations.
 
 This covers on-demand observation. Collection is still an operator command. It grants Frosty no GitHub access and does not start jobs.
+
+## Configure a watch in chat
+
+We repeated the public import with the default-branch filter and no contributor titles. In a fresh chat Qwen found both open PRs in one repository and none in another, linked both PRs and reported the correct branch and observation times.
+
+On a second project we ran the [watch worker](../../examples/frosty/README.md#ask-frosty-to-watch-repositories) with networking off. Three eligible repositories started paused. We connected Qwen and asked for a six-hour watch on one repository with a threshold of two open PRs or one failed default-branch run. Frosty read the plan table, changed that one row and read it back. An operator-started systemd oneshot collected the repository and flagged two open PRs. After a Host restart with the VM network disconnected, starting the same unit succeeded with the original observation and next due time. The other two watches stayed paused. Findings remained empty.
+
+The operator supplied the hourly timer and the repository list. We manually started the timer’s service for both checks. We did not wait six hours. Offline tests advance the last observation into the past to check catch-up and cover failure, replay, disabled agents and ask-first.
