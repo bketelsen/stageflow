@@ -884,6 +884,12 @@ export class MemoryAgentStore implements AgentStorePort {
     const agentId = input.definition.id;
     const existing = this.definitionOf(owner, projectKey, agentId);
     const revision = (existing?.row.currentRevision ?? 0) + 1;
+    const previous = this.revisionOf(owner, projectKey, agentId, revision - 1)?.revision.definition;
+    if (previous?.schedule?.refresh_artifact !== input.definition.schedule?.refresh_artifact) {
+      this.state.schedules = this.state.schedules.filter(
+        (row) => row.ownerId !== owner.id || row.projectKey !== projectKey || row.agentId !== agentId,
+      );
+    }
     this.state.revisions.push({
       ownerId: owner.id,
       projectKey,

@@ -41,7 +41,7 @@ export type AgentHostContext = {
   inbound: AgentInboundRouter;
   publicChat: PublicWebChat;
   chat: AgentChatController;
-  refreshScheduledArtifact(projectRoot: string, agentId: string, id: string): Promise<void>;
+  refreshScheduledArtifact(projectRoot: string, agentId: string, id: string, scheduledFor: string): Promise<void>;
   /** Chat artifact actions: read-only binding, user message, or a gated tool call. */
   uiEvents: UiEventHandler;
   /** Eval tool gates by session id; the eval runner registers a gate for each eval session it opens. */
@@ -310,11 +310,11 @@ export async function createAgentHostContext(options: {
     if (value?.contact.ok !== false) contactCache.set(connectionId, { at: Date.now(), value });
     return value;
   };
-  const refreshScheduledArtifact = async (root: string, agentId: string, id: string) => {
+  const refreshScheduledArtifact = async (root: string, agentId: string, id: string, scheduledFor: string) => {
     const artifact = await loadArtifact(root, `agent:${agentId}/${id}`);
     const result = await artifacts.refresh.refreshArtifact(
       options.connection,
-      { owner: options.hostOwner, projectRoot: artifact.projectRoot, projectId: artifact.projectId, functions },
+      { owner: options.hostOwner, projectRoot: artifact.projectRoot, projectId: artifact.projectId, functions, scheduledFor },
       artifact.storageKey,
     );
     if (result.last_error_code) throw new Error(result.last_error_code);

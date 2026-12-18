@@ -114,7 +114,7 @@ We reopened Beta in the table, stopped the Host and let two scheduled times pass
 
 Typecheck, both builds, UI size checks, 357 focused Host tests and 33 console tests passed. An existing pipeline catch-up test is marked skipped. The agent timer tests cover replay, changed grants and timers belonging to another owner or project.
 
-This refreshes a live view. It does not discover issues or create a durable job for each report. The timer advances before work starts, so an interrupted refresh can wait until the next occurrence.
+This refreshes a live view. It does not discover issues or create a durable job for each report. In this first trial the timer advanced before work started. The recovery trial below covers the subsequent change.
 
 ### Registered projects and schedule edits
 
@@ -133,3 +133,15 @@ The first attempt also used Frosty's publishing grant to replace the test dashbo
 With the revised sample, the same request made one successful scheduling call and no table or publication calls. After an offline Host restart, the second timer was due on Sunday at 09:00 UTC. The first project kept its ten-second refresh. Both reports kept their versions and live bindings. We verified the weekly timer without waiting for Sunday.
 
 Typecheck, both builds, UI size checks, 548 focused Host tests and 33 console tests passed in Incus. Tests covered changing and cancelling the schedule, repeated requests, denied approval, and keeping an existing chat schedule intact.
+
+### Recovering an interrupted overview
+
+We installed Frosty in a second registered project on an offline Incus VM. We used the operator's schedule editor API to set a daily refresh a few seconds ahead. Once the report showed `refreshing`, we killed the test Host process. The previous snapshot and the due time remained on disk.
+
+On restart, the overview became fresh within five seconds of the due time. The invocation history went from one entry at installation to two. One timer remained, due the next day. A second restart left the snapshot time and invocation count unchanged. The session count stayed at zero.
+
+To simulate the narrower window after saving a snapshot and before advancing the timer, we stopped the Host and restored only the previous due time in the test database. The next startup reused the saved result and advanced the timer without calling the function again. We then repeated the mid-refresh process kill with a new due time. Recovery added one more invocation.
+
+Typecheck, the Host build and 593 focused tests across 42 files passed. Tests covered a report with two bindings, changing from a report to chat, a returned error and a restart after several missed times. This recovers a scheduled view. A function interrupted before its snapshot was saved can run again. Work with external effects still needs its own recovery strategy.
+
+After the crash trials, we removed the daily test schedule, added a local comment and changed the spacing and quotes around Frosty's name. With the scheduling grant enabled, we asked Qwen for the Sunday refresh again. It made one successful scheduling call. The new timer was due on Sunday at 09:00 UTC, the overview stayed at version one and the YAML outside the schedule stayed byte-for-byte identical.

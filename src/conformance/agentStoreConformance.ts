@@ -112,6 +112,24 @@ function delivery(turnId: string, sessionId: string, extra: Partial<AgentDeliver
 /** Shared behaviour every `AgentStorePort` implementation must have. */
 export function defineAgentStoreConformance(name: string, create: () => Promise<AgentStorePort> | AgentStorePort): void {
   describe(`AgentStore conformance: ${name}`, () => {
+    it("keeps a due refresh across ordinary revisions but never transfers it to a chat or another report", async () => {
+      const store = await create();
+      const report = (id: string) => ({
+        ...revisionInput(NOW), definition: { ...definition, schedule: { cron: "0 9 * * *", refresh_artifact: id } },
+      });
+      await store.appendRevision(LOCAL_OWNER, PROJECT, report("weekly"));
+      await store.setScheduleNextRun(LOCAL_OWNER, PROJECT, "helper", NOW);
+      await store.appendRevision(LOCAL_OWNER, PROJECT, report("weekly"));
+      expect(await store.getScheduleNextRun(LOCAL_OWNER, PROJECT, "helper")).toBe(NOW);
+      await store.appendRevision(LOCAL_OWNER, PROJECT, report("other"));
+      expect(await store.getScheduleNextRun(LOCAL_OWNER, PROJECT, "helper")).toBeUndefined();
+      await store.setScheduleNextRun(LOCAL_OWNER, PROJECT, "helper", LATER);
+      await store.appendRevision(LOCAL_OWNER, PROJECT, {
+        ...revisionInput(LATER), definition: { ...definition, schedule: { cron: "0 9 * * *", message: "Hello" } },
+      });
+      expect(await store.getScheduleNextRun(LOCAL_OWNER, PROJECT, "helper")).toBeUndefined();
+    });
+
     it("allows at most one pending approval per session", async () => {
       const store = await create();
       await store.insertSession(LOCAL_OWNER, PROJECT, session("ses_1", "t"));

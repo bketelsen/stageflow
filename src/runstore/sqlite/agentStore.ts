@@ -623,6 +623,11 @@ export class SqliteAgentStore implements AgentStorePort {
     const agentId = input.definition.id;
     const existing = this.getDefinitionSync(owner, projectKey, agentId);
     const revision = (existing?.currentRevision ?? 0) + 1;
+    const previous = existing && this.getRevisionSync(owner, projectKey, agentId, existing.currentRevision)?.definition;
+    if (previous?.schedule?.refresh_artifact !== input.definition.schedule?.refresh_artifact) {
+      this.db.prepare("DELETE FROM agent_schedules WHERE owner_scope = ? AND project_key = ? AND agent_id = ?")
+        .run(owner.id, projectKey, agentId);
+    }
     this.db
       .prepare(
         `INSERT INTO agent_revisions

@@ -378,6 +378,34 @@ source: |
     expect(operator.key).toBe("stage:sales:summarize/weekly");
   });
 
+  it("recovers only bindings still missing a result for this scheduled time", async () => {
+    const { store, project } = await setup();
+    const both = {
+      ...manifest(),
+      bindings: [
+        { id: "rows", function: "revenue_by_week", args: { weeks: 12 } },
+        { id: "cols", function: "revenue_by_week", args: { weeks: 4 } },
+      ],
+    };
+    await publishLive(store, project, { manifest: both });
+    const db = sqliteConnectionFromStore(store)!;
+    const key = storageKey(project);
+    const invoke = vi.fn(async () => okView({ weeks: 12 }));
+    const scheduledFor = "2026-10-16T09:00:00.000Z";
+    const deps = { owner: LOCAL_OWNER, projectRoot: project, invoke, scheduledFor };
+    await services.refresh.refreshArtifact(db, { ...deps, now: () => scheduledFor }, key, { bindingIds: ["rows"] });
+    const retry = { ...deps, now: () => "2026-10-16T18:00:00.000Z" };
+    const result = await services.refresh.refreshArtifact(db, retry, key);
+    expect(result.snapshots).toEqual(expect.arrayContaining([
+      expect.objectContaining({ binding_id: "rows", source: "cache" }),
+      expect.objectContaining({ binding_id: "cols", source: "executed" }),
+    ]));
+    await services.refresh.refreshArtifact(db, retry, key);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    await services.refresh.refreshArtifact(db, { ...deps, scheduledFor: "2026-10-17T09:00:00.000Z" }, key);
+    expect(invoke).toHaveBeenCalledTimes(4);
+  });
+
   it("refreshes one snapshot per binding without a version or a run", async () => {
     const { store, project } = await setup();
     await publishLive(store, project);
