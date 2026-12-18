@@ -263,14 +263,21 @@ it("delegates only the overview schedule, keeps local settings and never replace
     });
     expect((await call(sunday)).payload.code).toBe("agent.tool_not_granted");
     const before = await edit((d) => { d.approvals.ask_first = []; });
-    expect((await call({ ...sunday, key: "agent:frosty/missing" })).isError).toBe(true);
+    const file = path.join(target, "agents", "frosty.agent.yaml");
+    const edited = "# reviewed locally\n" + before.yaml.replace("name: Frosty", "name:   'Frosty' # keep");
+    await writeFile(file, edited);
+    expect((await call({ ...sunday, key: "agent:frosty/missing" })).payload.code).toBe("agent.schedule_artifact_unavailable");
     const unbound = await mcpCall(host.url, "save_artifact", {
       project_root: target, owner: { kind: "agent", agent: "frosty" }, id: "unbound",
       title: "Unbound", kind: "live.declarative", content: 'root = TextContent("card")\n',
       manifest: { format: "openui-lang", library: { name: "stageflow", version: "1.0.0" }, bindings: [] },
     });
     expect(unbound.isError, JSON.stringify(unbound.payload)).toBe(false);
-    expect((await call({ ...sunday, key: "agent:frosty/unbound" })).isError).toBe(true);
+    expect((await call({ ...sunday, key: "agent:frosty/unbound" })).payload.code).toBe("agent.schedule_artifact_unavailable");
+    for (const cron of ["* * * * * *", "0 0 9 * * 0", "* * * * *", "0,15,29 9 * * *", "0,59 23,0 * * *"]) {
+      expect((await call({ cron })).payload.code, cron).toBe("agent.invalid");
+    }
+    expect(await readFile(file, "utf8")).toBe(edited);
     expect((await call({ ...sunday, timezone: "No/SuchZone" })).isError).toBe(true);
     expect((await call({ cron: "not a cron" })).isError).toBe(true);
     expect((await call({ ...sunday, remove: true })).isError).toBe(true);
@@ -279,8 +286,11 @@ it("delegates only the overview schedule, keeps local settings and never replace
     expect(saved.payload).toMatchObject({ enabled: false, revision: before.agent.revision + 1 });
     expect((await agent(target)).definition).toEqual({ ...before.definition, schedule: { ...sunday, refresh_artifact: "overview" } });
     expect((await call(sunday)).payload).toEqual(saved.payload);
-    expect((await call({ cron: "0 12 * * 0" })).payload.schedule.cron).toBe("0 12 * * 0");
+    expect((await call({ cron: "*/15 * * * *" })).payload.schedule.cron).toBe("*/15 * * * *");
+    expect((await call({ cron: "0,59 9 * * 0" })).payload.schedule.cron).toBe("0,59 9 * * 0");
+    expect(await readFile(file, "utf8")).toContain("name:   'Frosty' # keep");
     expect((await call({ remove: true })).payload.schedule).toBeNull();
+    expect(await readFile(file, "utf8")).toBe(edited);
     const chat = await edit((d) => { d.schedule = { ...sunday, message: "Check in" }; });
     for (const args of [sunday, { remove: true }]) {
       expect((await call(args)).payload.code).toBe("agent.conflict");

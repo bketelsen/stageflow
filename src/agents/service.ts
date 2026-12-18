@@ -1,3 +1,5 @@
+import { CronPattern } from "croner";
+import { renderCatalogYaml } from "../config/preserveCatalogYaml.js";
 import { Effect } from "effect";
 import { runEffect } from "../effect/runEffect.js";
 import { grantedStageflowTools } from "../toolkit/meta.js";
@@ -165,6 +167,24 @@ function id(prefix: string): string {
 
 function sameDefinition(left: AgentDefinition, right: AgentDefinition): boolean {
   return serializeAgentDefinition(left) === serializeAgentDefinition(right);
+}
+
+function validReportTiming(cron: string, timezone?: string): boolean {
+  if (cron.trim().split(/\s+/).length !== 5) return false;
+  try {
+    const { hour, minute } = new CronPattern(cron, timezone, { mode: "5-part" });
+    // Check the full daily pattern, including the gap across midnight.
+    const times: number[] = [];
+    for (const [h, active] of hour.entries()) {
+      if (!active) continue;
+      for (const [m, due] of minute.entries()) {
+        if (due) times.push(h * 60 + m);
+      }
+    }
+    return times.length > 0 && times.every((time, i) => (times[i + 1] ?? times[0]! + 1440) - time >= 15);
+  } catch {
+    return false;
+  }
 }
 
 /** How many of the previous session's last messages a rolled channel session starts with, as context. */
@@ -388,15 +408,15 @@ export class AgentService {
     });
   }
 
-  /** Write the canonical YAML and record the revision in one step. */
+  /** Write the YAML and record the revision in one step. */
   private async writeRevision(
     projectRoot: string,
     definition: AgentDefinition,
     actor: ChangeActor,
     summary: string | null,
     restoredFrom: number | null = null,
+    yaml = serializeAgentDefinition(definition),
   ): Promise<number> {
-    const yaml = serializeAgentDefinition(definition);
     await mkdir(this.dir(projectRoot), { recursive: true });
     const target = this.file(projectRoot, definition.id);
     const temporary = `${target}.${randomBytes(4).toString("hex")}.tmp`;
@@ -1863,17 +1883,30 @@ export class AgentService {
         if (!canScheduleRefresh(current)) {
           throw new AgentError("agent.tool_not_granted", "Scheduled refresh needs artifacts.refresh without ask-first.");
         }
+        if (!validReportTiming(timing.cron, timing.timezone)) {
+          throw new AgentError("agent.invalid", "Use five cron fields with at least 15 minutes between scheduled refreshes.");
+        }
         if (!(await this.environment.hasRefreshableArtifact?.(projectRoot, agentId, id))) {
-          throw new AgentError("agent.ui_artifact_not_found", "Choose an existing report owned by this agent with a live data binding.");
+          throw new AgentError("agent.schedule_artifact_unavailable", "Choose an existing report owned by this agent with a live data binding.");
         }
         next.schedule = { cron: timing.cron, ...(timing.timezone ? { timezone: timing.timezone } : {}), refresh_artifact: id };
       }
       const parsed = parseAgentDefinition(next);
       if (!parsed.ok) throw new AgentError("agent.invalid", "Invalid schedule", parsed.issues);
-      const number = sameDefinition(current, parsed.value)
-        ? row.currentRevision
-        : await this.writeRevision(projectRoot, parsed.value, { source: "api", author: "schedule_artifact" },
-            timing ? `Schedule refresh of ${id}` : `Remove refresh schedule for ${id}`);
+      let number = row.currentRevision;
+      if (!sameDefinition(current, parsed.value)) {
+        // A comment-only edit updates the file hash without creating a revision.
+        const text = await readFile(this.file(projectRoot, agentId), "utf8");
+        if (sha256(text) !== row.fileHash) throw new AgentError("agent.conflict", "Agent file changed. Retry the schedule edit.");
+        const raw = parseYaml(text);
+        if (next.schedule) raw.schedule = next.schedule;
+        else delete raw.schedule;
+        const yaml = renderCatalogYaml(text, raw, { keepUnknownTopLevel: false });
+        number = await this.writeRevision(
+          projectRoot, parsed.value, { source: "api", author: "schedule_artifact" },
+          timing ? `Schedule refresh of ${id}` : `Remove refresh schedule for ${id}`, null, yaml,
+        );
+      }
       return { revision: number, schedule: parsed.value.schedule ?? null, enabled: current.enabled };
     });
   }

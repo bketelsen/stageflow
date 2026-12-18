@@ -122,4 +122,4 @@ Once the live overview exists, grant **Schedule a report** (`artifacts.schedule`
 
 Start a new conversation and ask “Please schedule my existing `agent:frosty/overview` to refresh every Sunday at 9 am UTC. Keep the report as it is.” Check **Edit agent → Schedule**. Ask “Move that refresh to noon UTC” or “Cancel the refresh for `agent:frosty/overview`” in the same conversation.
 
-The scheduling tool changes only the agent's schedule. It leaves a chat schedule or another report's schedule alone. Frosty's separate publishing permission still lets it publish a new version of the dashboard. To review those changes before publication, put `publish_artifact` on ask-first.
+The scheduling tool updates the schedule in the agent's YAML file. It accepts five-field cron expressions with at least 15 minutes between scheduled times. Use the editor for faster refreshes. It leaves a chat schedule or another report's schedule alone. Frosty's separate publishing permission still lets it publish a new version of the dashboard. To review those changes before publication, put `publish_artifact` on ask-first.

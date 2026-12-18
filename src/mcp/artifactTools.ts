@@ -421,7 +421,7 @@ export function registerArtifactTools(server: McpServer, deps: McpToolDeps): voi
   server.registerTool(
     "schedule_artifact",
     {
-      description: "Schedule a live report refresh without a model call. Pass key agent:<agent-id>/<artifact-id>, cron and optional IANA timezone, or key and remove true to stop it. Cannot replace another schedule.",
+      description: "Requires artifacts.schedule on the agent. Refresh agent:<agent-id>/<artifact-id> via key, five-field cron (15 min minimum) and optional IANA timezone. Cancel with key and remove true.",
       inputSchema: scheduleArtifactSchema,
     },
     async ({ key, project_root, cron, timezone, remove }) => {

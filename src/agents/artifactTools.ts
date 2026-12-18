@@ -66,7 +66,7 @@ function withArtifactSentences(
     agentHoldsArtifactCleanup(definition) ? AGENT_ARTIFACT_DELETE_SENTENCE : undefined,
     agentHoldsArtifactRefresh(definition) ? AGENT_ARTIFACT_REFRESH_SENTENCE : undefined,
     grantedStageflowTools(definition.tools.stageflow).includes("schedule_artifact")
-      ? `For a request to schedule an existing report, call ${STAGEFLOW_PI_PREFIX}schedule_artifact directly with key "agent:${definition.id}/<artifact-id>", cron and optional timezone. A schedule change needs no data read or publication. Future refreshes run without a model call.`
+      ? `For a request to schedule an existing report, call ${STAGEFLOW_PI_PREFIX}schedule_artifact directly with key "agent:${definition.id}/<artifact-id>", five-field cron (minimum 15 minutes apart) and optional timezone. A schedule change needs no data read or publication. Future refreshes run without a model call.`
       : undefined,
   ].filter((line): line is string => line !== undefined);
   if (extras.length === 0) return section;

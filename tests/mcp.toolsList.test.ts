@@ -13,7 +13,7 @@ import { FIXTURES_ROOT } from "./helpers/fixturePaths.js";
 import { MCP_TOOLSETS_ALL_QUERY, mcpUrl } from "./helpers/mcpCall.js";
 
 /**
- * Measured with scheduled reports: 51,103 bytes for 67 tools. Cap 51,250.
+ * Measured with scheduled reports: 51,092 bytes for 67 tools. Cap 51,250.
  * Core payload still fits 18,200; that cap was not raised.
  */
 const TOOLS_LIST_MAX_BYTES = 51_250;
