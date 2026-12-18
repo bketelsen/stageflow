@@ -182,8 +182,8 @@ export async function createAgentHostContext(options: {
         ...(options.channels ? { channels: options.channels, channelHost: () => options.channels?.host() } : {}),
         ...(options.modelCatalog ? { modelCatalog: options.modelCatalog } : {}),
       })),
-      async hasLiveArtifact(root, agentId, id) {
-        return loadArtifact(root, `agent:${agentId}/${id}`).then(() => true, () => false);
+      async hasRefreshableArtifact(root, agentId, id) {
+        return loadArtifact(root, `agent:${agentId}/${id}`).then((artifact) => artifact.bindings.length > 0, () => false);
       },
     },
     getConsumerPublication: () => {

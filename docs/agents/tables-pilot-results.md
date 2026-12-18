@@ -123,3 +123,13 @@ We installed and enabled two agents named Frosty in separate registered projects
 Existing enabled chat schedules outside the default project now run too. They can use the configured model and tools. In the editor, a missing or static refresh target produces a warning and the operator can still save.
 
 Typecheck, both builds, UI size checks, 382 focused Host tests and 33 console tests passed. Tests included a schedule moved later just before dispatch and matching agent IDs in a newly registered project. Operator setup and recovery of interrupted work remain separate from the multi-project change.
+
+### Frosty sets the time in chat
+
+In the second registered project, we gave Frosty [permission to schedule the overview](../../examples/frosty/README.md#let-frosty-set-the-time). We asked Qwen “Please schedule your live overview dashboard to refresh every Sunday at 9 AM UTC without starting a chat. Tell me what you saved.”
+
+The first attempt also used Frosty's publishing grant to replace the test dashboard with a version that had no data binding. We restored the overview. The scheduling tool now checks for a live binding. The editor warns about an unbound report and still allows the operator to save. The sample instructions now name the overview and separate scheduling from backlog updates. Existing installations keep their own instructions.
+
+With the revised sample, the same request made one successful scheduling call and no table or publication calls. After an offline Host restart, the second timer was due on Sunday at 09:00 UTC. The first project kept its ten-second refresh. Both reports kept their versions and live bindings. We verified the weekly timer without waiting for Sunday.
+
+Typecheck, both builds, UI size checks, 548 focused Host tests and 33 console tests passed in Incus. Tests covered changing and cancelling the schedule, repeated requests, denied approval, and keeping an existing chat schedule intact.

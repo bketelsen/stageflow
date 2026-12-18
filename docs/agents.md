@@ -115,6 +115,8 @@ The Host scans enabled agents in its default project, workspace and registered p
 - **Start a conversation** uses `message` as the user message, defaulting to “Scheduled check-in.” Normal turn costs apply.
 - **Refresh a live artifact** runs the current bindings of an artifact owned by that agent. For example, `refresh_artifact: overview` on Frosty updates `agent:frosty/overview`. This uses the same refresh path as **Refresh now**, without opening a session or calling the chat model. The function runs with its existing grants. See the last refresh and any binding errors on the artifact.
 
+To let an agent set its own report time in chat, grant `artifacts.schedule` and `artifacts.refresh`. Keep refresh off ask-first. Use ask-first on `stageflow.schedule_artifact` if you want to approve schedule edits. Each change creates a normal agent revision. Removing the scheduling grant stops future edits. Remove the schedule itself to stop the timer.
+
 The timer stores the next occurrence when it first sees a schedule. After downtime it fires once for missed times. Changing the cron or time zone replaces a saved time that no longer matches, even when the new time is later. If work is still running at the next occurrence, the Host skips that occurrence. It records the following time before starting work, so a crash during refresh can leave the old snapshot until the next run.
 
 ## Web chat (public page)

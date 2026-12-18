@@ -51,7 +51,7 @@ If you create an agent without an `id`, one is made from the name (lowercase, ot
 | `tools.skills` | list of skill names | `[]` | Skills must be installed, or a session fails to start. |
 | `tools.functions` | list of function attachments | `[]` | Each attachment takes `id`, optional `grants` and optional `chat` (default true). Set `chat: false` to keep a [live artifact function](functions.md#attaching-a-function) out of chat. |
 | `tools.browser` | boolean | `false` | Stored but not wired to anything yet. |
-| `tools.stageflow.groups` | list of group ids | `[]` | See [Stageflow tools](agent-runtime.md#stageflow-tools). Artifact groups: `artifacts.read` (ask-first id `stageflow.get_artifact`, model tool `stageflow_get_artifact`), `artifacts.write` (ask-first id `publish_artifact`, model tool `publish_artifact`), `artifacts.cleanup` (ask-first id `stageflow.delete_artifact`, model tool `stageflow_delete_artifact`), `artifacts.refresh` (ask-first id `stageflow.refresh_artifact`, model tool `stageflow_refresh_artifact`). Refresh runs only an artifact this agent owns in the session's project. |
+| `tools.stageflow.groups` | list of group ids | `[]` | See [Stageflow tools](agent-runtime.md#stageflow-tools). Artifact groups: `artifacts.read` (ask-first id `stageflow.get_artifact`, model tool `stageflow_get_artifact`), `artifacts.write` (ask-first id `publish_artifact`, model tool `publish_artifact`), `artifacts.cleanup` (ask-first id `stageflow.delete_artifact`, model tool `stageflow_delete_artifact`), `artifacts.refresh` (ask-first id `stageflow.refresh_artifact`, model tool `stageflow_refresh_artifact`). Refresh runs only an artifact this agent owns in the session's project. To delegate timing separately, grant `artifacts.schedule` (ask-first id `stageflow.schedule_artifact`). |
 | `tools.stageflow.tools` | list of tool names | `[]` | Single Stageflow tools on top of the groups. |
 
 The console shows one checkbox per tool and stores the compact form: a full group as the group, a partial one as single tools.
@@ -202,7 +202,7 @@ schedule:
 | `schedule.message` | string | `Scheduled check-in.` | What the scheduled turn says. |
 | `schedule.refresh_artifact` | string | omitted | The short ID of a live artifact owned by this agent. Omit `message`, `revision` and `channel` for this action. |
 
-A refresh uses the current definition. If the artifact is missing or static, the editor warns you and still lets you save. You can publish it later. Without `artifacts.refresh` or an equivalent individual grant, or if `stageflow.refresh_artifact` requires approval, the schedule pauses with a warning. A table binding still needs `read_table` without ask-first. See [Schedules](agents.md#schedules) for timing and project scope.
+A refresh uses the current definition. If the artifact is missing, static or has no live data binding, the editor warns you and still lets you save. You can publish it later. Without `artifacts.refresh` or an equivalent individual grant, or if `stageflow.refresh_artifact` requires approval, the schedule pauses with a warning. A table binding still needs `read_table` without ask-first. See [Schedules](agents.md#schedules) for timing and project scope.
 
 ### `limits`
 

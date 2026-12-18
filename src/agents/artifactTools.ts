@@ -46,7 +46,7 @@ function agentHoldsArtifactRefresh(definition: Pick<AgentDefinition, "tools">): 
 }
 
 export function agentArtifactPromptSection(
-  definition: Pick<AgentDefinition, "tools">,
+  definition: Pick<AgentDefinition, "id" | "tools">,
   projectRoot?: string,
 ): string | undefined {
   if (agentHoldsArtifactWrite(definition)) {
@@ -59,22 +59,25 @@ export function agentArtifactPromptSection(
 }
 
 function withArtifactSentences(
-  definition: Pick<AgentDefinition, "tools">,
+  definition: Pick<AgentDefinition, "id" | "tools">,
   section: string | undefined,
 ): string | undefined {
   const extras = [
     agentHoldsArtifactCleanup(definition) ? AGENT_ARTIFACT_DELETE_SENTENCE : undefined,
     agentHoldsArtifactRefresh(definition) ? AGENT_ARTIFACT_REFRESH_SENTENCE : undefined,
+    grantedStageflowTools(definition.tools.stageflow).includes("schedule_artifact")
+      ? `For a request to schedule an existing report, call ${STAGEFLOW_PI_PREFIX}schedule_artifact directly with key "agent:${definition.id}/<artifact-id>", cron and optional timezone. A schedule change needs no data read or publication. Future refreshes run without a model call.`
+      : undefined,
   ].filter((line): line is string => line !== undefined);
   if (extras.length === 0) return section;
   const tail = extras.join("\n\n");
   return section === undefined ? tail : `${section}\n\n${tail}`;
 }
 
-/** Leaves the prompt unchanged when the agent has no artifact read, write, cleanup, or refresh grant. */
+/** Leaves the prompt unchanged when the agent has no artifact grants. */
 export function appendAgentArtifactPrompt(
   systemPrompt: string,
-  definition: Pick<AgentDefinition, "tools">,
+  definition: Pick<AgentDefinition, "id" | "tools">,
   projectRoot?: string,
 ): string {
   const section = agentArtifactPromptSection(definition, projectRoot);

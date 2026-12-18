@@ -98,7 +98,7 @@ function fakeOpen(script: (emit: (event: unknown) => void, input: OpenSessionInp
   return { open, opened, prompts };
 }
 
-const stubTools = ["get_artifact", "save_artifact", "delete_artifact", "get_run"].map((name) => ({
+const stubTools = ["get_artifact", "save_artifact", "delete_artifact", "schedule_artifact", "get_run"].map((name) => ({
   name,
   grantId: `stageflow.${name}`,
   description: name,
@@ -233,6 +233,22 @@ describe("agent artifact grants", () => {
     expect(again.opened[0]!.systemPrompt).not.toContain(AGENT_ARTIFACT_READ_SENTENCE);
     const base = "Help.";
     expect(appendAgentArtifactPrompt(base, definition())).toBe(base);
+  });
+
+  it("binds report scheduling to the current agent and project only with its separate grant", async () => {
+    const refresh = await openRuntime({ tools: { stageflow: { groups: ["artifacts.refresh"] } } });
+    expect(refresh.opened[0]!.systemPrompt).not.toContain("stageflow_schedule_artifact");
+    const runtime = await openRuntime({ tools: { stageflow: { groups: ["artifacts.schedule"] } } });
+    const session = runtime.opened[0]!;
+    expect(session.systemPrompt).toContain("stageflow_schedule_artifact");
+    expect(session.systemPrompt).toContain("agent:helper/<artifact-id>");
+    const tool = session.stageflowTools!.find((entry) => entry.name === "schedule_artifact")!;
+    const ctx = { signal: new AbortController().signal };
+    for (const args of [{ key: "agent:other/report" }, { key: "agent:helper/report", project_root: "/other" }]) {
+      const denied = await tool.run({ ...args, cron: "0 9 * * 0" }, ctx);
+      expect(JSON.parse(denied.text).code).toBe("artifact.not_found");
+    }
+    expect(classifyTool(definition(), "stageflow.schedule_artifact")).toEqual({ class: "external", readOnly: false });
   });
 
   it("adds the prompt section and publish_artifact only when artifacts.write is granted", async () => {
@@ -842,6 +858,28 @@ ${source
     expect(binaryPayload.code).toBe("artifact.invalid_shape");
     expect(binaryPayload.issues[0]?.path).toBe("content");
     expect(fx.connection.prepare(`SELECT id FROM artifacts WHERE id = ?`).get("binary")).toBeUndefined();
+  });
+
+  it("waits for schedule approval before changing a report and respects denial", async () => {
+    const fx = await setup({
+      helper: {
+        tools: { stageflow: { groups: ["artifacts.refresh", "artifacts.schedule"] } },
+        approvals: { ask_first: ["stageflow.schedule_artifact"] },
+      },
+    });
+    const change = vi.fn(async () => "changed");
+    const backend = scriptedBackend(async (_messages, ctx) =>
+      (await ctx.tool("stageflow.schedule_artifact", { key: "agent:helper/weekly", cron: "0 9 * * 0" }, change)).output);
+    const chat = new AgentChatController({ service: fx.service, backend });
+    let sessionId = "";
+    const turn = chat.send({
+      projectRoot: fx.project, agentId: "helper", text: "schedule weekly", onSessionOpened: (id) => { sessionId = id; },
+    });
+    await vi.waitFor(async () => expect((await fx.service.getSession(fx.project, sessionId)).turns[0]?.status).toBe("waiting"));
+    expect(change).not.toHaveBeenCalled();
+    await fx.service.decideApproval(fx.project, sessionId, "deny", { kind: "operator" });
+    await turn;
+    expect(change).not.toHaveBeenCalled();
   });
 
   it("pauses the turn when publish_artifact is ask-first and publishes after approval", async () => {

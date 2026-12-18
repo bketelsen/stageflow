@@ -63,9 +63,9 @@ import {
   type SessionStatus,
 } from "./store.js";
 
-/** Lookups outside the agents directory, used only to produce non-blocking warnings. */
+/** Project resources used for editor warnings and delegated scheduling. */
 export type AgentEnvironment = {
-  hasLiveArtifact?(root: string, agentId: string, id: string): Promise<boolean>;
+  hasRefreshableArtifact?(root: string, agentId: string, id: string): Promise<boolean>;
   /** Server names in the project's `.mcp.json`, or undefined when there is no usable catalog. */
   mcpServerNames(projectRoot: string): Promise<string[] | undefined>;
   skillNames(projectRoot: string): Promise<string[] | undefined>;
@@ -651,11 +651,11 @@ export class AgentService {
       });
     }
     const target = definition.schedule?.refresh_artifact;
-    if (target && (await this.environment.hasLiveArtifact?.(projectRoot, definition.id, target)) === false) {
+    if (target && (await this.environment.hasRefreshableArtifact?.(projectRoot, definition.id, target)) === false) {
       warnings.push({
         path: "schedule.refresh_artifact",
         code: "agent.schedule_artifact_unavailable",
-        message: `Could not find a live artifact named "${target}" owned by this agent in this project. Check the ID or publish it before the schedule runs.`,
+        message: `No refreshable report found at agent:${definition.id}/${target} in this project. Check the ID and make sure the report has a live data binding.`,
       });
     }
     if (definition.web_chat.enabled && !definition.web_chat.slug) {
@@ -1838,6 +1838,45 @@ export class AgentService {
   }
 
   /* ---------- schedules ---------- */
+
+  async scheduleArtifact(
+    projectRoot: string,
+    agentId: string,
+    id: string,
+    timing: { cron: string; timezone?: string } | null,
+  ) {
+    return this.exclusive(projectRoot, async () => {
+      await this.sync(projectRoot);
+      const { row, revision } = await this.currentRevision(projectRoot, agentId);
+      const current = revision.definition;
+      if (row.issues.length > 0) throw new AgentError("agent.invalid", "Fix the agent file before changing the schedule", row.issues);
+      if (!grantedStageflowTools(current.tools.stageflow).includes("schedule_artifact")) {
+        throw new AgentError("agent.tool_not_granted", "Scheduling requires artifacts.schedule.");
+      }
+      if (current.schedule && current.schedule.refresh_artifact !== id) {
+        throw new AgentError("agent.conflict", "This agent already has a different schedule. Review it in the agent editor.");
+      }
+      const next = { ...current };
+      if (timing === null) {
+        delete next.schedule;
+      } else {
+        if (!canScheduleRefresh(current)) {
+          throw new AgentError("agent.tool_not_granted", "Scheduled refresh needs artifacts.refresh without ask-first.");
+        }
+        if (!(await this.environment.hasRefreshableArtifact?.(projectRoot, agentId, id))) {
+          throw new AgentError("agent.ui_artifact_not_found", "Choose an existing report owned by this agent with a live data binding.");
+        }
+        next.schedule = { cron: timing.cron, ...(timing.timezone ? { timezone: timing.timezone } : {}), refresh_artifact: id };
+      }
+      const parsed = parseAgentDefinition(next);
+      if (!parsed.ok) throw new AgentError("agent.invalid", "Invalid schedule", parsed.issues);
+      const number = sameDefinition(current, parsed.value)
+        ? row.currentRevision
+        : await this.writeRevision(projectRoot, parsed.value, { source: "api", author: "schedule_artifact" },
+            timing ? `Schedule refresh of ${id}` : `Remove refresh schedule for ${id}`);
+      return { revision: number, schedule: parsed.value.schedule ?? null, enabled: current.enabled };
+    });
+  }
 
   async scheduledAgents(projectRoot: string): Promise<Array<{ agentId: string; schedule: NonNullable<AgentDefinition["schedule"]> }>> {
     return this.exclusive(projectRoot, async () => {

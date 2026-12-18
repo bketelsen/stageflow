@@ -215,7 +215,7 @@ There is **no** mandatory `boot` catalog root from Host cwd. Cold Host with an e
 
 ## Tools
 
-The Host exposes **66** MCP tools. The previous 124 per-endpoint names are removed with no aliases. Merged tools pick behavior with flat fields:
+The Host exposes **67** MCP tools. The previous 124 per-endpoint names are removed with no aliases. Merged tools pick behavior with flat fields:
 
 ### Toolsets {#toolsets}
 
@@ -233,9 +233,9 @@ Each tool belongs to one **toolset**. A client that connects to `/mcp` with no `
 | `connections` | Host send channels |
 | `memories` | Host memories and cards |
 | `tables` | [Read and patch project tables](#table-tools) |
-| `artifacts` | Publish, read and delete artifacts. Off unless the URL asks for it, same as `functions` and `memories` |
+| `artifacts` | Publish, read, refresh, schedule and delete artifacts. Off unless the URL asks for it, same as `functions` and `memories` |
 
-**Parse rules.** `toolsets` is comma-separated; names are trimmed and lowercased; duplicates collapse. An empty or missing value means core only. `all` anywhere selects every toolset (all 66 tools). Repeated `toolsets` parameters merge. Any unknown name fails the whole request with HTTP **400** and a JSON-RPC error body `{ "jsonrpc": "2.0", "error": { "code": -32000, "message": "…" }, "id": null }` listing valid names (`core`, the table above, and `all`).
+**Parse rules.** `toolsets` is comma-separated; names are trimmed and lowercased; duplicates collapse. An empty or missing value means core only. `all` anywhere selects every toolset (all 67 tools). Repeated `toolsets` parameters merge. Any unknown name fails the whole request with HTTP **400** and a JSON-RPC error body `{ "jsonrpc": "2.0", "error": { "code": -32000, "message": "…" }, "id": null }` listing valid names (`core`, the table above, and `all`).
 
 **Session binding.** The selection is fixed when a **stateful** session starts at `initialize`. Later requests on that session ignore their query string — sending `?toolsets=all` on a follow-up `tools/list` or `tools/call` does **not** upgrade a core-only session. Open a **new** session (new `initialize` against a URL that includes the toolsets you need), or use the reconnect URL from `get_started`. In **stateless** mode (`sf mcp --mcp-stateless`), each request is parsed again. Toolsets are not permissions: they only change what the external MCP endpoint registers for that session. The toolkit recorder, agent grants, Guide, and eval gates still see the full registry.
 
@@ -384,15 +384,18 @@ Pilot data lives under `$STAGEFLOW_HOME/tables/` in a SQLite file per owner and 
 
 ### Artifact tools {#artifact-tools}
 
-Toolset `artifacts`. A bare `/mcp` session does not load it. Groups: `artifacts.read` (read), `artifacts.write` (write), `artifacts.refresh` (external), `artifacts.cleanup` (destructive).
+Toolset `artifacts`. A bare `/mcp` session does not load it. Groups: `artifacts.read` (read), `artifacts.write` (write), `artifacts.refresh` (external), `artifacts.schedule` (external), `artifacts.cleanup` (destructive).
 
 | Tool | Grant | Parameters and result |
 |------|-------|------------------------|
 | `get_artifact` | `artifacts.read` | `list: true` with `kind`, `owner`, `tag`, `status` (`available` or `expired`), `live`, `scope` (`project` or `session`; the default omits session artifacts), `sort` (`updated`, `title`, `size`), `order`, `project_root`, `limit` (1–100, default 50), `cursor`. Returns `{ artifacts, next_cursor }`. `q` is passed to the same list search as the index (title, description, tags, summary, id, and owner). Or `key` (`<ownerKey>/<id>`) with `view`: `record` (default; optional `version`), `versions`, `content`, `data`. `content` returns text for text kinds, capped at 200 KiB on a character boundary with `truncated` and `size_bytes` (the full size). Images include `base64` only at or under 256 KiB; larger images return `artifact.content_too_large_for_mcp` (use the console or CLI). `data` on `live.declarative` returns `{ status, snapshots, last_refreshed_at, last_error_code, errors, truncated }` and does not run functions. Snapshot JSON is capped at 200 KiB. Over the cap, the largest values are dropped first: those snapshots have `truncated: true`, `value: null`, and `size_bytes`. A static artifact is `artifact.not_live`. An expired artifact is `artifact.content_unavailable`. Hidden artifacts are omitted. |
 | `save_artifact` | `artifacts.write` | Same body as publish: `owner` (`stage` with `pipeline` and `stage`, or `agent` with `agent`), `project_root`, `id`, `kind`, `title`, optional `description`, `tags`, `summary`, and `content` or `content_base64`. `live.declarative` and `live.html` also take `manifest`. Returns `{ key, version, unchanged, project_root, url }`, where `url` opens the artifact in the console with its project. The same bytes keep the version. Source stored is `mcp`. Same size and shape caps as publish. |
+| `schedule_artifact` | `artifacts.schedule` | Pass `key` as `agent:<agent-id>/<artifact-id>`, `cron` and optional IANA `timezone`. Use `remove: true` with the key alone to cancel. Optional `project_root` defaults to the Host's agent project. Returns the key, revision, schedule and enabled flag. |
 | `refresh_artifact` | `artifacts.refresh` | External. `key`, optional `project_root`, optional `binding_ids` (REST refresh uses `bindingIds`). Runs the live bindings and returns `{ status, snapshots, last_refreshed_at, last_error_code, errors, truncated }`. Snapshots may include `source` (`executed` or `cache`). A full executor queue adds `retry_after_seconds` (30). `ifStale` is a REST and CLI option, not an MCP argument. Snapshot values share the 200 KiB cap; a dropped value is `null` with per-snapshot `truncated: true` and `size_bytes`. A static artifact is `artifact.not_live`. An expired artifact is `artifact.content_unavailable`. |
 | `delete_artifact` | `artifacts.cleanup` | `key`, optional `project_root`. Removes every version. Irreversible. An indexed artifact is `artifact.not_deletable`. |
 | `promote_artifact` | `artifacts.write` | `key`, optional `project_root`. Clears expiry on a session artifact and sets its scope to `project`. An artifact that is not session-scoped is `artifact.not_session`. An expired one is `artifact.expired`. |
+
+The target agent must have `artifacts.schedule`. Setting or moving a refresh also requires `artifacts.refresh` without ask-first and an existing report with a live data binding. A different schedule returns `agent.conflict`. Removing a matching schedule works even if the artifact was deleted. Scheduling leaves enablement unchanged. The [agent schedule](agents.md#schedules) runs only while enabled.
 
 There is no tool to approve or revoke declared live HTML origins. That is deliberate: only an operator can approve, from the console or `sf artifact approve-origins`. `save_artifact` can publish a manifest that declares origins. Those origins stay blocked until a person approves them. A publish with declared origins returns a warning that they need approval in the console before they take effect.
 

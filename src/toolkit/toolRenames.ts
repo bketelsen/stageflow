@@ -119,6 +119,7 @@ export const TOOL_RENAMES: Readonly<Record<string, ToolRenameEntry>> = {
   delete_memory_card: row("delete_memory_card"),
   get_artifact: row("get_artifact"),
   save_artifact: row("save_artifact"),
+  schedule_artifact: row("schedule_artifact"),
   refresh_artifact: row("refresh_artifact"),
   delete_artifact: row("delete_artifact"),
   promote_artifact: row("promote_artifact"),
