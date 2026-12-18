@@ -1,6 +1,6 @@
 # Share Frosty between projects
 
-This walkthrough moves a working agent and the current shape of its findings table into another project. Start with a fresh project. The script creates Frosty with both the agent and public web chat disabled. Enabling Frosty leaves web chat off. The destination operator chooses a model and decides whether to share a chat link.
+This walkthrough moves a working agent and the current shape of its findings table into another project. You can also [include your customized live overview](#share-a-customized-overview). Start with a fresh project. The script creates Frosty with both the agent and public web chat disabled. Enabling Frosty leaves web chat off. The destination operator chooses a model and decides whether to share a chat link.
 
 If you installed an earlier version, check Web chat in the agent settings. Turn it off there if you want a private installation. Updating the example leaves existing agents unchanged.
 
@@ -30,7 +30,7 @@ node examples/frosty/share.mjs export "$bundle" "$SOURCE"
 node examples/frosty/share.mjs inspect "$bundle"
 ```
 
-The new folder contains `frosty.agent.yaml`, `findings.json` and `SHA256SUMS`. The script reads the source agent’s name and instructions and the current column definitions. A schema-only read (`limit: 0`) keeps row keys and values on the source Host. Review the instructions and column names for private content before sending the folder.
+The basic export contains `frosty.agent.yaml`, `findings.json` and `SHA256SUMS`. The script reads the source agent’s name and instructions and the current column definitions. A schema-only read (`limit: 0`) keeps row keys and values on the source Host. Review the instructions and column names for private content before sending the folder.
 
 `inspect` shows what will be installed. It lists any fields the script drops or overrides in `ignoredAgentFields`, including changes inside `tools` or `web_chat`. Review the original YAML for details. The client checks `SHA256SUMS` for accidental changes. Anyone who edits the files can replace the checksums too. Verify the sender separately.
 
@@ -61,6 +61,40 @@ node examples/frosty/share.mjs overview "$TARGET"
 
 Open the printed link in the console. The overview shows open and deferred counts, evidence, reasons and reminders. Choose a status to filter the rows. The counts always cover the whole displayed page. The timestamp tells you when the Host read the table. The overview shows up to 200 findings. Larger records may fit fewer rows within the function input limit. The heading labels partial totals with the number of rows included. Evidence, reasons and reminders longer than 120 characters end in an ellipsis. Ask Frosty in chat for the full record.
 
-In Details, choose a recent conversation or **New chat**. Ask Frosty to defer a finding and give a reason. Return to the overview and choose **Refresh now** in the page header. This reloads the overview and its active filter. A table write alone leaves the cached view in place. Frosty reuses snapshots for up to 30 seconds when you reopen the overview. Open the dated backlog report and use **Open source conversation** to return to the conversation that published it. The Host runs the attached function without a model call. Filtering and refreshing leave the records alone. Frosty’s dated Markdown reports remain separate from the live overview.
+In Details, choose a recent conversation or **New chat**. Ask Frosty to defer a finding and give a reason. Return to the overview and choose **Refresh now** in the page header. This reloads the overview and its active filter. A table write alone leaves the cached view in place. The example sets a 30-second cache lifetime. A shared overview can use a different interval. Open the dated backlog report and use **Open source conversation** to return to the conversation that published it. The Host runs the attached function without a model call. Filtering and refreshing leave the records alone. Frosty’s dated Markdown reports remain separate from the live overview.
 
-The command creates the [read-only function](frosty_overview.function.yaml), attaches it to Frosty, publishes [the program](overview.oui) as `agent:frosty/overview` and runs the first refresh. If a function with that name already exists, the script checks its full definition before attaching it. Rerunning reuses the attached function and republishes the program at that key. Review these two files before running it. Neither file comes from the shared folder. The function receives the table only during a live binding execution. If a refresh fails, the previous snapshot stays available with its original timestamp.
+Without a folder argument, the command uses the two files in this checkout. It creates the [read-only function](frosty_overview.function.yaml), attaches it to Frosty, publishes [the program](overview.oui) as `agent:frosty/overview` and runs the first refresh. If a function with that name already exists, the script checks its full definition before attaching it. Rerunning reuses the attached function and republishes the program at that key. Review these two files before running it. The function receives the table only during a live binding execution. If a refresh fails, the previous snapshot stays available with its original timestamp.
+
+## Share a customized overview
+
+Use this path when the source project already has a working live overview. To create one first, run `node examples/frosty/share.mjs overview "$SOURCE"`. Skip that step if you have edited the published program.
+
+```bash
+bundle=$(mktemp -d)/frosty
+node examples/frosty/share.mjs export "$bundle" "$SOURCE" --with-overview
+node examples/frosty/share.mjs inspect "$bundle"
+```
+
+In addition to the agent and table schema, the folder contains two files covered by `SHA256SUMS`.
+
+- `overview.yaml` contains the current title, OpenUI program, library, binding with its default arguments and refresh settings.
+- `frosty_overview.function.yaml` contains the project's current function definition, including the JavaScript, input schema and timeout.
+
+The exporter reads the program at the recorded artifact version and the current function separately. Finish edits before exporting. The script reads no snapshots or table rows. Review the files for private text in prompts, labels, default arguments and code before sending them.
+
+On the receiving Host, use the recipient's checkout and a fresh project. Set `bundle` to the folder you received. You can stop after installation and use Frosty without the dashboard.
+
+```bash
+node examples/frosty/share.mjs inspect "$bundle"
+node examples/frosty/share.mjs install "$bundle" "$TARGET" "$MODEL"
+```
+
+Installation leaves the dashboard inactive. Once you trust the supplied code, run the following command. The final argument selects the files in the folder.
+
+```bash
+node examples/frosty/share.mjs overview "$TARGET" "$bundle"
+```
+
+This publishes a new version if the program changed and immediately runs the function on the destination table. The first view should be empty. Frosty can stay disabled while you check it. Enable Frosty locally to try a new finding, then choose **Refresh now**.
+
+This example shares a single read-only binding from `findings` to `frosty_overview`. The script requests no file, environment or network grants for the function. A different function under the same ID stops activation, even if already attached. Your existing program at `agent:frosty/overview` can be superseded, so keep a copy of local edits. The client makes separate Host requests. If activation stops partway through, check the function and attachment before rerunning the command.

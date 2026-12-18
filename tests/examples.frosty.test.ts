@@ -7,41 +7,60 @@ import { promisify } from "node:util";
 import { expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { scriptedFakeAgent } from "../src/agent/fakeAgent.js";
-import { createHost, type StageflowHost } from "../src/host/index.js";
+import { createHost } from "../src/host/index.js";
 import { LOCAL_OWNER } from "../src/owner/ownerScope.js";
 import { resetGlobalStageflowHomeForTests } from "../src/project/globalHome.js";
 import { mcpCall } from "./helpers/mcpCall.js";
 
-it("shares Frosty's evolved schema and refreshes the overview from the destination alone", async () => {
+async function replaceFile(bundle: string, file: string, contents: string) {
+  const sums = path.join(bundle, "SHA256SUMS");
+  const digest = createHash("sha256").update(contents).digest("hex");
+  const lines = (await readFile(sums, "utf8")).split("\n");
+  await writeFile(path.join(bundle, file), contents);
+  await writeFile(sums, lines.map((line) => line.endsWith("  " + file) ? digest + "  " + file : line).join("\n"));
+}
+
+async function setup() {
   const dir = await mkdtemp(path.join(tmpdir(), "sf-share-frosty-"));
   const source = path.join(dir, "source");
   const target = path.join(dir, "target");
   const sample = path.join(dir, "sample");
   const bundle = path.join(dir, "bundle");
-  let host: StageflowHost | undefined;
+  vi.stubEnv("STAGEFLOW_HOME", path.join(dir, "home"));
+  vi.stubEnv("STAGEFLOW_MCP_STATELESS", "1");
+  resetGlobalStageflowHomeForTests();
+  await Promise.all([mkdir(source), mkdir(target)]);
+  const host = await createHost({ cwd: source, rootDir: source, listen: { port: 0 }, agent: scriptedFakeAgent([]) });
+  await host.store.ensureProject(LOCAL_OWNER, source);
+  await host.store.ensureProject(LOCAL_OWNER, target);
   const share = async (...args: string[]) => {
     const { stdout } = await promisify(execFile)(process.execPath, ["examples/frosty/share.mjs", ...args], {
-      env: { ...process.env, STAGEFLOW_URL: host!.url },
+      env: { ...process.env, STAGEFLOW_URL: host.url },
     });
     return stdout;
   };
   const agent = async (project: string) => {
-    const response = await fetch(host!.url + "/api/agents/frosty?project_root=" + encodeURIComponent(project));
+    const response = await fetch(host.url + "/api/agents/frosty?project_root=" + encodeURIComponent(project));
     expect(response.ok).toBe(true);
     return response.json();
   };
   const table = async (project_root: string, tool: string, args: Record<string, unknown> = {}) => {
-    const result = await mcpCall(host!.url, tool, { project_root, table: "findings", ...args });
+    const result = await mcpCall(host.url, tool, { project_root, table: "findings", ...args });
     expect(result.isError, JSON.stringify(result.raw)).toBe(false);
     return result.payload;
   };
-  try {
-    vi.stubEnv("STAGEFLOW_HOME", path.join(dir, "home"));
-    vi.stubEnv("STAGEFLOW_MCP_STATELESS", "1");
+  const close = async () => {
+    await host.close();
+    vi.unstubAllEnvs();
     resetGlobalStageflowHomeForTests();
-    await Promise.all([mkdir(source), mkdir(target)]);
-    host = await createHost({ cwd: source, rootDir: source, listen: { port: 0 }, agent: scriptedFakeAgent([]) });
-    await host.store.ensureProject(LOCAL_OWNER, target);
+    await rm(dir, { recursive: true, force: true });
+  };
+  return { host, source, target, bundle, sample, share, agent, table, close };
+}
+
+it("shares Frosty's evolved schema and refreshes the overview from the destination alone", async () => {
+  const { host, source, target, bundle, sample, share, agent, table, close } = await setup();
+  try {
     await share("sample", sample);
     await share("install", sample, source, "local/source");
     const enable = await mcpCall(host.url, "set_agent_enabled", { id: "frosty", enabled: true });
@@ -79,11 +98,7 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
     supplied.web_chat = { enabled: true };
     supplied.tools.builtin = ["shell"];
     supplied.enabled = true;
-    const changed = stringify(supplied);
-    await writeFile(yaml, changed);
-    const sums = path.join(bundle, "SHA256SUMS");
-    const digest = createHash("sha256").update(changed).digest("hex");
-    await writeFile(sums, (await readFile(sums, "utf8")).replace(/^[a-f0-9]{64}/, digest));
+    await replaceFile(bundle, "frosty.agent.yaml", stringify(supplied));
     const edited = JSON.parse(await share("inspect", bundle));
     expect(edited.ignoredAgentFields.sort()).toEqual(["enabled", "tools", "web_chat"]);
     expect(edited.definition).toEqual(preview.definition);
@@ -167,9 +182,86 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
     await appendFile(path.join(bundle, "findings.json"), " ");
     await expect(share("inspect", bundle)).rejects.toThrow("SHA256SUMS");
   } finally {
-    await host?.close();
-    vi.unstubAllEnvs();
-    resetGlobalStageflowHomeForTests();
-    await rm(dir, { recursive: true, force: true });
+    await close();
+  }
+}, 30_000);
+
+it("shares the edited overview without running it on install or copying snapshots", async () => {
+  const { host, source, target, bundle, sample, share, agent, table, close } = await setup();
+  try {
+    const key = "agent:frosty/overview";
+    const artifact = async (project_root: string, view: string) => {
+      const result = await mcpCall(host.url, "get_artifact", { project_root, key, view });
+      expect(result.isError, JSON.stringify(result.payload)).toBe(false);
+      return result.payload;
+    };
+    await share("sample", sample);
+    await share("install", sample, source, "local/private-model");
+    await table(source, "write_table", { rows: [{ key: "source-only", set: { evidence: "private log" } }] });
+    await share("overview", source);
+    const route = "/api/functions/frosty_overview?project_root=";
+    const fnUrl = host.url + route + encodeURIComponent(source);
+    const { definition, revision } = await (await fetch(fnUrl)).json();
+    definition.source = definition.source.replace("No findings yet", "All clear");
+    const update = await fetch(fnUrl, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ baseRevision: revision, definition }),
+    });
+    expect(update.ok).toBe(true);
+    const { format, library, bindings } = (await artifact(source, "record")).live;
+    const content = (await artifact(source, "content")).text.replace("Findings overview", "Weekly triage");
+    const saved = await mcpCall(host.url, "save_artifact", {
+      project_root: source, owner: { kind: "agent", agent: "frosty" }, id: "overview",
+      kind: "live.declarative", title: "Weekly triage", content,
+      manifest: { format, library, bindings, refresh: { ttl_seconds: 90 } },
+    });
+    expect(saved.isError, JSON.stringify(saved.payload)).toBe(false);
+    const original = await mcpCall(host.url, "refresh_artifact", { project_root: source, key });
+    expect(original.payload.snapshots[0].value.rows[0].evidence).toBe("private log");
+
+    await share("export", bundle, source, "--with-overview");
+    for (const file of await readdir(bundle)) {
+      const raw = await readFile(path.join(bundle, file), "utf8");
+      expect(raw).not.toMatch(/source-only|private log|private-model|last_refreshed_at|fetched_at/);
+      expect(raw).not.toContain(source);
+    }
+    const preview = JSON.parse(await share("inspect", bundle));
+    expect(preview.overview.fn.source).toContain("All clear");
+    expect(preview.overview.view.content).toContain("Weekly triage");
+    expect(await share("install", bundle, target)).toContain("Overview inactive");
+    const targetFn = host.url + route + encodeURIComponent(target);
+    expect((await fetch(targetFn)).status).toBe(404);
+    expect((await agent(target)).definition.tools.functions ?? []).toEqual([]);
+    await expect(share("overview", target, sample)).rejects.toThrow("no overview");
+    const view = await readFile(path.join(bundle, "overview.yaml"), "utf8");
+    await replaceFile(bundle, "overview.yaml", view.replace("table: findings", "table: unrelated"));
+    await expect(share("overview", target, bundle)).rejects.toThrow("binding to findings");
+    await replaceFile(bundle, "overview.yaml", view);
+    const file = "frosty_overview.function.yaml";
+    const originalFn = await readFile(path.join(bundle, file), "utf8");
+    const changed = originalFn.replace("access = {}", 'access = { workspace: "read" }');
+    await replaceFile(bundle, file, changed);
+    await expect(share("overview", target, bundle)).rejects.toThrow(/invalid|access/i);
+    expect((await fetch(targetFn)).status).toBe(404);
+    await replaceFile(bundle, file, originalFn);
+    await share("overview", target, bundle);
+    expect((await agent(target)).agent).toMatchObject({ enabled: false, webChatUrl: null });
+    expect((await artifact(target, "content")).text).toBe(content);
+    expect((await artifact(target, "record")).live.refresh.ttl_seconds).toBe(90);
+    expect((await artifact(target, "data")).snapshots[0].value).toMatchObject({ heading: "All clear", rows: [] });
+    await share("overview", target, bundle);
+    expect((await artifact(target, "record")).version).toBe(1);
+
+    const local = await (await fetch(targetFn)).json();
+    const edited = await fetch(targetFn, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ baseRevision: local.revision, definition: { ...local.definition, timeout_ms: 4000 } }),
+    });
+    expect(edited.ok).toBe(true);
+    await expect(share("overview", target, bundle)).rejects.toThrow("Review the existing");
+    await appendFile(path.join(bundle, "overview.yaml"), "\n");
+    await expect(share("overview", target, bundle)).rejects.toThrow("SHA256SUMS");
+  } finally {
+    await close();
   }
 }, 30_000);

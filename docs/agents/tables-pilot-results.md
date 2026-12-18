@@ -87,3 +87,15 @@ We reproduced a second way to lose the project. The original chat link survived 
 In a fresh Incus VM, we followed the same path after the fix. Chromium kept the second project through the directory, editor, session list, conversation and run inspector. We checked reloads, browser Back, the navigation rail and switching back to the default project. With two installations named Frosty, Qwen saved `demo/alpha#flaky-test` after a reload. All 29 requests to Frosty in the conversation trial carried the second project. The default installation had no sessions or findings.
 
 Typecheck, both builds, UI size checks, 140 focused UI tests and 14 focused Host tests passed offline. The overview still uses snapshots. Choose **Refresh now** after a chat decision to update the active filter immediately.
+
+## Sharing a customized overview
+
+We tried the [optional overview export](../../examples/frosty/README.md#share-a-customized-overview) with two sequential Host processes in one isolated Incus VM. Each had a separate Stageflow home, Pi configuration and registered Git project.
+
+On the source Host we changed the heading to “Sunday review”, the empty state to “Nothing to triage” and the cache lifetime to 90 seconds. In Chromium we asked Qwen to track Alpha with log 42. We refreshed the dashboard and exported the definitions. The folder contained the agent, column types, view, JavaScript function and checksums. We checked every file for the synthetic finding, log reference, session ID, model and local paths.
+
+We stopped the source Host and moved its home and project aside. With networking off and the example program and function removed from the checkout, the recipient installed Frosty. We then activated the packaged dashboard separately. It showed the customized heading and empty state. The recipient had zero conversations, Frosty was disabled and public chat was off.
+
+After enabling Frosty locally we asked Qwen to track Beta with log 86. The recipient showed only Beta. We restarted the source Host and confirmed that it still showed only Alpha. Re-exporting produced the same definitions.
+
+Both builds, typecheck and 71 focused tests across seven files passed offline. Tests covered a different table binding, changed function access with regenerated checksums, an existing local function edit, repeated activation and a damaged file. Package verification and installation still happen in the client through separate Host calls.
