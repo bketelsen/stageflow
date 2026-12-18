@@ -9,7 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Project Tables pilot. Agents and MCP clients can use `write_table` to patch keyed records and `read_table` to page through names and matching rows. Local data survives a Host restart. Use replaceable data while backup and restore support is pending. See [Table tools](docs/mcp.md#table-tools).
-- Hosts can pass `stores.tables` to `createHost`. The kernel exports `TableStore`, its types and `MemoryTableStore`. The conformance package exports `defineTableStoreConformance`. Existing store implementations need no changes.
+- Hosts can pass `stores.tables` to `createHost`. The kernel exports `TableStore`, its types and `MemoryTableStore`. The conformance package exports `defineTableStoreConformance`. Existing `RunStore` implementations need no changes.
+- The [Frosty sharing example](examples/frosty/) exports a schema without transferring rows and installs with public web chat off. The client reports agent fields it ignores.
+- `read_table` accepts `limit: 0` on a named table for columns only. **Breaking for early `TableStore` implementations** that require a positive limit. `defineTableStoreConformance` now checks that this read returns empty rows and no cursor.
 
 ## [0.73.39] - 2026-12-15
 

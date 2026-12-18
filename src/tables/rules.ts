@@ -17,8 +17,9 @@ function checkFields(columns: TableColumns, values: TableFields) {
 export function pageSize({ table, after, limit = 50 }: TableRead): number {
   if (table !== undefined) checkName(table);
   if (after) checkName(after);
-  if (!Number.isInteger(limit) || limit < 1 || limit > TABLE_PAGE_SIZE) {
-    throw new TableError(`Use a limit from 1 to ${TABLE_PAGE_SIZE}.`);
+  const minimum = table === undefined ? 1 : 0;
+  if (!Number.isInteger(limit) || limit < minimum || limit > TABLE_PAGE_SIZE) {
+    throw new TableError(`Use a limit from ${minimum} to ${TABLE_PAGE_SIZE}.`);
   }
   return limit;
 }

@@ -19,6 +19,7 @@ function readPage(db: Database.Database, input: TableRead, limit: number): Table
     return tableNames(names, limit);
   }
   const columns = readColumns(table, columnsFor(db, table), where);
+  if (limit === 0) return { table, columns, rows: [] };
   // Limit candidates before discarding misses. A WHERE filter with LIMIT alone can scan the entire table.
   const query = db.prepare<[string, string, string, number], { key: string; data: string | null }>(`
     SELECT key, CASE WHEN NOT EXISTS (

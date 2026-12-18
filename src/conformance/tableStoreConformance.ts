@@ -67,6 +67,14 @@ export function defineTableStoreConformance(
       expect(last).not.toHaveProperty("next_key");
     });
 
+    it("returns only the schema for a named table with limit zero", async () => {
+      await store.write(owner, project, input);
+      const query = { table, limit: 0 };
+      expect(await store.read(owner, project, query)).toEqual({ table, columns: input.columns, rows: [] });
+      await expect(store.read(owner, other, query)).rejects.toThrow(TableError);
+      await expect(store.read(owner, project, { limit: 0 })).rejects.toThrow(TableError);
+    });
+
     it("pages table names in key order", async () => {
       await store.write(owner, project, { ...input, table: "z" });
       await store.write(owner, project, input);

@@ -10,6 +10,10 @@ Upgrading older YAML: [`sf migrate-yaml`](../docs/cli-reference.md#sf-migrate-ya
 
 A stage can opt in to published artifacts with an `artifacts: { publish: true }` block on the stage body. The fixture shape is [`tests/fixtures/pipelines/publish-note.pipeline.yaml`](../tests/fixtures/pipelines/publish-note.pipeline.yaml). See [Stage artifacts](../docs/yaml-catalog.md#stage-artifacts).
 
+## Project agents
+
+[Share Frosty](frosty/) shows how to move an agent and its table schema into another project with an empty backlog and a locally selected model.
+
 ## Featured example: Archify on PR
 
 **[`archify-on-pr/`](archify-on-pr/)** is the flagship CI dogfood walkthrough. It shows what configurable stages look like in production:
