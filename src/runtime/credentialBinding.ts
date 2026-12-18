@@ -1,4 +1,5 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { ensureGlobalHome, globalCredentialRoot } from "../project/globalHome.js";
@@ -108,6 +109,25 @@ export function currentExplicitAuthPath(): string | undefined {
 /** The auth.json the local owner's model access reads, honoring a scoped explicit path. */
 export function currentAuthPath(): string {
   return currentExplicitAuthPath() ?? sfOwnedAuthPath();
+}
+
+export function getOrCreateOAuthDeviceId(): string {
+  const dir = path.dirname(currentAuthPath());
+  const file = path.join(dir, "oauth-device-id");
+  if (!existsSync(file)) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    // Publish a complete ID even when a CLI and console start their first login together.
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    writeFileSync(tmp, `${randomUUID()}\n`, { flag: "wx", mode: 0o600 });
+    try {
+      linkSync(tmp, file);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    } finally {
+      unlinkSync(tmp);
+    }
+  }
+  return readFileSync(file, "utf8").trim();
 }
 
 export function resolveCredentialBinding(

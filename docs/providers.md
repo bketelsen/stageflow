@@ -17,6 +17,8 @@ Provider credentials live in the operator auth file:
 
 `STAGEFLOW_CREDENTIAL_HOME` sets that root to a directory. When it is unset, the root is the host user's `~/.stageflow`, and the file is `~/.stageflow/agent/auth.json`. `models.json` sits beside the auth file. The Cursor key file is `<credential-root>/agent/cursor-api-key`.
 
+When an OAuth provider requests an installation ID, Stageflow creates a random UUID in `<credential-root>/agent/oauth-device-id`. The console and CLI reuse it for later sign-ins. OpenAI's **Sign in with ChatGPT** requires this ID.
+
 A job-local or Docker data directory is its own operator when `STAGEFLOW_CREDENTIAL_HOME` is set to that directory. The image, Compose, `scripts/docker-smoke.sh`, and the release and publish workflows already set the override. [`scripts/start-ui-local.sh`](../scripts/start-ui-local.sh) sets `STAGEFLOW_HOME` to the repo's `.stageflow-dev` and leaves the override unset, so that server shares the machine operator store.
 
 When an existing login lives under a non-default data directory, set `STAGEFLOW_CREDENTIAL_HOME` to that directory.

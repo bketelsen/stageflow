@@ -9,10 +9,12 @@ import type {
   AuthEvent,
   AuthInteraction,
   AuthPrompt,
+  LoginOptions,
   Provider,
 } from "@earendil-works/pi-ai";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import {
+  getOrCreateOAuthDeviceId,
   parseCredentialSource,
   readCredentialSourceFromContext,
   resolveCredentialBinding,
@@ -98,6 +100,7 @@ export type ProviderAuthRuntime = {
     providerId: string,
     type: "api_key" | "oauth",
     interaction: AuthInteraction,
+    options?: LoginOptions,
   ): Promise<unknown>;
   logout(providerId: string): Promise<void>;
 };
@@ -545,6 +548,14 @@ export type OauthLoginResult = {
   warning?: string;
 };
 
+export function loginOauthOnRuntime(
+  runtime: ProviderAuthRuntime,
+  providerId: string,
+  interaction: AuthInteraction,
+): Promise<unknown> {
+  return runtime.login(providerId, "oauth", interaction, { getDeviceId: getOrCreateOAuthDeviceId });
+}
+
 export async function loginWithOauth(
   cwd: string,
   providerId: string,
@@ -563,7 +574,7 @@ export async function loginWithOauth(
       throw new ProviderAuthError("Provider does not support oauth login", 400);
     }
     try {
-      await runtime.login(providerId, "oauth", interaction);
+      await loginOauthOnRuntime(runtime, providerId, interaction);
       const provider = await statusForProviderWork(runtime, providerId);
       emitProviderConnected(providerId);
       return { provider };
