@@ -1,17 +1,13 @@
 services:
   stageflow:
     user: "10001:10001"
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: ghcr.io/bketelsen/stageflow:local
-    depends_on:
-      stageflow-bash:
-        condition: service_completed_successfully
     ports: !override
       - "127.0.0.1:3849:3847"
     environment: !override
       STAGEFLOW_HOME: /data
+      STAGEFLOW_REQUIRE_CONTROL_TOKEN: "1"
+      DO_NOT_TRACK: "1"
+      OPENUI_TELEMETRY_DISABLED: "1"
       STAGEFLOW_CREDENTIAL_HOME: /data
       TMPDIR: /tmp/stageflow
       SQLITE_TMPDIR: /data/tmp
