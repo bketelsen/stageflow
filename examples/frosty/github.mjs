@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { runWatches } from "./watch.mjs";
 
 const columns = {
   repo: "string", snapshot: "string", observed_at: "string", kind: "string", url: "string",
   ref: "string", state: "string", updated_at: "string", branch: "string", sha: "string",
-  issues: "number", pull_requests: "number", runs: "number", more_open: "boolean", more_runs: "boolean",
+  issues: "number", pull_requests: "number", runs: "number", failed_workflows: "number", more_open: "boolean", more_runs: "boolean",
 };
 
 async function page(endpoint) {
@@ -18,8 +19,17 @@ async function page(endpoint) {
   return { data: await response.json(), more: response.headers.get("link")?.includes('rel="next"') ?? false };
 }
 
-async function snapshot(name, previous) {
-  const repo = "frostyard/" + name.toLowerCase();
+function failedWorkflows(runs) {
+  const latest = new Map();
+  for (const run of runs) {
+    if (!run.conclusion) continue;
+    const prior = latest.get(run.workflow_id);
+    if (!prior || run.run_number > prior.run_number) latest.set(run.workflow_id, run);
+  }
+  return [...latest.values()].filter((run) => run.conclusion === "failure").length;
+}
+
+async function snapshot(repo, previous) {
   const { data } = await page(repo);
   if (data.private !== false || data.full_name.toLowerCase() !== repo) throw new Error("Expected a public Frostyard repository.");
   const branch = data.default_branch;
@@ -31,6 +41,7 @@ async function snapshot(name, previous) {
   const summary = row(data, {
     kind: "repository", state: data.archived ? "archived" : "active", branch,
     issues: open.data.length - pulls, pull_requests: pulls, runs: runs.data.workflow_runs.length,
+    failed_workflows: failedWorkflows(runs.data.workflow_runs),
     more_open: open.more, more_runs: runs.more,
   });
   // The repository owns the branch name. Never copy contributor titles, run names or fork branch names.
@@ -53,9 +64,9 @@ async function snapshot(name, previous) {
   return rows;
 }
 
-export async function collect(project, names, base, token) {
+export async function collect(project, names, base, token, due = false) {
   if (!project || !names.length || names.some((name) => !/^[a-z0-9_.-]+$/i.test(name) || name === "." || name === "..")) {
-    throw new Error("Use github.mjs PROJECT REPO [REPO ...] with short repository names under frostyard.");
+    throw new Error("Use github.mjs [--due] PROJECT REPO [REPO ...] with short repository names under frostyard.");
   }
   const client = new Client({ name: "frosty-github", version: "1" });
   async function call(name, args) {
@@ -63,38 +74,64 @@ export async function collect(project, names, base, token) {
     if (result.isError) throw new Error(result.content[0].text);
     return JSON.parse(result.content[0].text);
   }
+  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  if (due) {
+    const url = new URL("/api/agents/frosty", base);
+    url.searchParams.set("project_root", path.resolve(project));
+    const response = await fetch(url, { headers, redirect: "error" });
+    if (!response.ok) throw new Error("Cannot check Frosty on this Host.");
+    const { agent, definition } = await response.json();
+    if (!agent.enabled) {
+      console.log("Skipping repository watches because Frosty is disabled.");
+      return;
+    }
+    const grant = definition.tools.stageflow;
+    if (!["read_table", "write_table"].every((tool) =>
+      grant?.groups.includes("tables") || grant?.tools.includes(tool))) {
+      throw new Error("Frosty needs both table tools to manage watches.");
+    }
+  }
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL("/mcp?toolsets=tables", base), {
-      requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+      requestInit: { headers },
     }));
-    const previous = new Map();
+    const tables = new Set();
     let after;
     do {
       const page = await call("read_table", { after });
-      if (page.tables.includes("github")) {
-        let cursor;
-        do {
-          const result = await call("read_table", { table: "github", where: { kind: "repository" }, after: cursor });
-          for (const { key, values } of result.rows) previous.set(key, values);
-          cursor = result.next_key;
-        } while (cursor);
-        break;
-      }
+      for (const name of page.tables) tables.add(name);
       after = page.next_key;
     } while (after);
-    for (const name of new Set(names.map((name) => name.toLowerCase()))) {
-      const rows = await snapshot(name, previous.get("frostyard/" + name));
+    async function read(table, where) {
+      const records = new Map();
+      if (!tables.has(table)) return records;
+      let after;
+      do {
+        const page = await call("read_table", { table, where, after });
+        for (const { key, values } of page.rows) records.set(key, values);
+        after = page.next_key;
+      } while (after);
+      return records;
+    }
+    const previous = await read("github", { kind: "repository" });
+    const repositories = new Set(names.map((name) => "frostyard/" + name.toLowerCase()));
+    async function refresh(key) {
+      const rows = await snapshot(key, previous.get(key));
       await call("write_table", { table: "github", columns, rows });
       const { repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs } = rows[0].set;
       console.log(JSON.stringify({ repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs }));
+      return rows[0].set;
     }
+    if (due) return await runWatches({ repositories, read, call, refresh, previous });
+    for (const key of repositories) await refresh(key);
   } finally {
     await client.close();
   }
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const [project, ...names] = process.argv.slice(2);
-  collect(project, names, process.env.STAGEFLOW_URL || "http://127.0.0.1:3847", process.env.STAGEFLOW_CONTROL_TOKEN)
+  const due = process.argv[2] === "--due";
+  const [project, ...names] = process.argv.slice(due ? 3 : 2);
+  collect(project, names, process.env.STAGEFLOW_URL || "http://127.0.0.1:3847", process.env.STAGEFLOW_CONTROL_TOKEN, due)
     .catch((error) => { console.error(error.message); process.exitCode = 1; });
 }
