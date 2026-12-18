@@ -9,6 +9,7 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 import {
   BUILTIN_TOOL_IDS,
+  chatFunctionAttachments,
   grantedBuiltinTools,
   parseAgentDefinition,
   parseAgentYaml,
@@ -897,7 +898,7 @@ export class AgentService {
       ? approvals.ask_first.filter((name): name is string => typeof name === "string")
       : [];
     const retry = parseAgentDefinition({ ...raw, approvals: { ...approvals, ask_first: [] } });
-    if (!retry.ok || (retry.value.tools.functions?.length ?? 0) === 0) return { issues: parsed.issues };
+    if (!retry.ok || chatFunctionAttachments(retry.value).length === 0) return { issues: parsed.issues };
     const current = await currentFunctionToolNames(projectRoot, retry.value);
     const issues: AgentIssue[] = [];
     names.forEach((name, index) => {
@@ -927,7 +928,7 @@ export class AgentService {
     raw: unknown,
     known?: Set<string>,
   ): Promise<AgentIssue[]> {
-    if ((definition.tools.functions?.length ?? 0) === 0) return [];
+    if (chatFunctionAttachments(definition).length === 0) return [];
     const current = known ?? (await currentFunctionToolNames(projectRoot, definition));
     const names = await citedReadOnlyToolNames(projectRoot, raw);
     return names.flatMap((name) =>
@@ -1153,7 +1154,7 @@ export class AgentService {
       };
       await this.store.insertSession(this.owner(), agentProjectKey(projectRoot), session);
       if (isEval) this.evalOverrides.set(session.id, input.eval ?? {});
-      const functionIds = (revision.definition.tools.functions ?? []).map((item) => item.id);
+      const functionIds = chatFunctionAttachments(revision.definition).map((item) => item.id);
       if (functionIds.length > 0 && this.functions) {
         await this.functions.pinSession(projectRoot, session.id, functionIds);
       }
@@ -1849,7 +1850,7 @@ function isBareToolName(name: string): boolean {
 
 async function currentFunctionToolNames(projectRoot: string, definition: AgentDefinition): Promise<Set<string>> {
   const names = new Set<string>();
-  for (const attachment of definition.tools.functions ?? []) {
+  for (const attachment of chatFunctionAttachments(definition)) {
     const file = await readFunctionFile(projectRoot, attachment.id);
     if (!file.missing && file.parsed.ok && file.parsed.value.tool_name) names.add(file.parsed.value.tool_name);
   }

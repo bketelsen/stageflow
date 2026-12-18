@@ -202,6 +202,7 @@ it("shares the edited overview without running it on install or copying snapshot
     const route = "/api/functions/frosty_overview?project_root=";
     const fnUrl = host.url + route + encodeURIComponent(source);
     const { definition, revision } = await (await fetch(fnUrl)).json();
+    definition.timeout_ms = 30000;
     definition.source = definition.source.replace("No findings yet", "All clear");
     const update = await fetch(fnUrl, {
       method: "PUT", headers: { "Content-Type": "application/json" },
@@ -226,6 +227,8 @@ it("shares the edited overview without running it on install or copying snapshot
       expect(raw).not.toContain(source);
     }
     const preview = JSON.parse(await share("inspect", bundle));
+    expect(preview.overview).toMatchObject({ chat: false, fn: { timeout_ms: 5000 } });
+    await expect(share("install", bundle, target, "--with-overview")).rejects.toThrow("Use sample");
     expect(preview.overview.fn.source).toContain("All clear");
     expect(preview.overview.view.content).toContain("Weekly triage");
     expect(await share("install", bundle, target)).toContain("Overview inactive");
@@ -236,6 +239,10 @@ it("shares the edited overview without running it on install or copying snapshot
     const view = await readFile(path.join(bundle, "overview.yaml"), "utf8");
     await replaceFile(bundle, "overview.yaml", view.replace("table: findings", "table: unrelated"));
     await expect(share("overview", target, bundle)).rejects.toThrow("binding to findings");
+    await replaceFile(bundle, "overview.yaml", view.replace("root = Stack", "root = NoSuchComponent"));
+    await expect(share("activate", bundle, target)).rejects.toThrow(/NoSuchComponent|component/i);
+    expect((await fetch(targetFn)).status).toBe(404);
+    expect((await agent(target)).definition.tools.functions ?? []).toEqual([]);
     await replaceFile(bundle, "overview.yaml", view);
     const file = "frosty_overview.function.yaml";
     const originalFn = await readFile(path.join(bundle, file), "utf8");
@@ -244,7 +251,9 @@ it("shares the edited overview without running it on install or copying snapshot
     await expect(share("overview", target, bundle)).rejects.toThrow(/invalid|access/i);
     expect((await fetch(targetFn)).status).toBe(404);
     await replaceFile(bundle, file, originalFn);
-    await share("overview", target, bundle);
+    await share("activate", bundle, target);
+    expect((await agent(target)).definition.tools.functions).toEqual([{ id: "frosty_overview", chat: false, grants: [] }]);
+    expect((await (await fetch(targetFn)).json()).definition.timeout_ms).toBe(5000);
     expect((await agent(target)).agent).toMatchObject({ enabled: false, webChatUrl: null });
     expect((await artifact(target, "content")).text).toBe(content);
     expect((await artifact(target, "record")).live.refresh.ttl_seconds).toBe(90);
@@ -252,13 +261,25 @@ it("shares the edited overview without running it on install or copying snapshot
     await share("overview", target, bundle);
     expect((await artifact(target, "record")).version).toBe(1);
 
+    const localContent = content.replace("Weekly triage", "My local report");
+    const localView = await mcpCall(host.url, "save_artifact", {
+      project_root: target, owner: { kind: "agent", agent: "frosty" }, id: "overview",
+      kind: "live.declarative", title: "Weekly triage", content: localContent,
+      manifest: { format, library, bindings, refresh: { ttl_seconds: 90 } },
+    });
+    expect(localView.isError).toBe(false);
+    await expect(share("activate", bundle, target)).rejects.toThrow("--replace");
+    expect((await artifact(target, "content")).text).toBe(localContent);
+    await share("activate", bundle, target, "--replace");
+    expect((await artifact(target, "content")).text).toBe(content);
+
     const local = await (await fetch(targetFn)).json();
     const edited = await fetch(targetFn, {
       method: "PUT", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ baseRevision: local.revision, definition: { ...local.definition, timeout_ms: 4000 } }),
     });
     expect(edited.ok).toBe(true);
-    await expect(share("overview", target, bundle)).rejects.toThrow("Review the existing");
+    await expect(share("activate", bundle, target, "--replace")).rejects.toThrow("Review the existing");
     await appendFile(path.join(bundle, "overview.yaml"), "\n");
     await expect(share("overview", target, bundle)).rejects.toThrow("SHA256SUMS");
   } finally {

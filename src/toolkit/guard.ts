@@ -24,6 +24,11 @@ export function grantsBeyond(caller: AgentDefinition, candidate: AgentDefinition
     if (id.includes(".") && caller.tools.mcp[server]?.includes("*") && candidate.tools.mcp[server]?.includes(tool)) continue;
     beyond.push(id);
   }
+  for (const attachment of candidate.tools.functions ?? []) {
+    if (attachment.chat === false && !caller.tools.functions?.some((entry) => entry.id === attachment.id)) {
+      beyond.push(`function.${attachment.id}`);
+    }
+  }
   for (const server of Object.keys(candidate.tools.mcp)) {
     if (candidate.tools.mcp[server]?.includes("*") && !caller.tools.mcp[server]?.includes("*")) beyond.push(`${server}.*`);
   }

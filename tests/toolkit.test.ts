@@ -157,6 +157,15 @@ describe("escalation guard", () => {
   const boss = agent("boss", { builtin: ["read"], stageflow: { groups: ["agents.manage", "agents.converse"], tools: [] }, mcp: { web: ["*"] } });
   const caller = { agentId: "boss", definition: boss };
 
+  it("allows delegation of an artifact attachment without granting a chat tool", () => {
+    const binding = agent("view", { functions: [{ id: "report", chat: false }] });
+    const chat = agent("chat", { functions: [{ id: "report" }] });
+    expect(grantsBeyond(boss, binding)).toEqual(["function.report"]);
+    expect(grantsBeyond(binding, chat)).toEqual(["function.report"]);
+    expect(grantsBeyond(chat, binding)).toEqual([]);
+    expect(grantsBeyond(binding, binding)).toEqual([]);
+  });
+
   it("lists what a candidate holds beyond the caller", () => {
     expect(grantsBeyond(boss, agent("c", { builtin: ["read", "shell"], browser: true }))).toEqual(["bash", "browser"]);
     expect(grantsBeyond(boss, agent("c", { builtin: ["read"], mcp: { web: ["fetch"] } }))).toEqual([]);

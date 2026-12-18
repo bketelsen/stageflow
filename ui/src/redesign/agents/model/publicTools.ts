@@ -36,7 +36,7 @@ export function visitorToolLines(def: AgentDefinition): string[] {
   for (const group of def.tools.stageflow.groups) lines.push(`Stageflow ${group}`);
   for (const tool of def.tools.stageflow.tools) lines.push(`Stageflow ${tool}`);
   for (const skill of def.tools.skills) lines.push(`skill ${skill}`);
-  for (const fn of def.tools.functions ?? []) lines.push(`function ${fn.id}`);
+  for (const fn of def.tools.functions ?? []) if (fn.chat !== false) lines.push(`function ${fn.id}`);
   for (const child of def.sub_agents) lines.push(`sub-agent ${child}`);
   if (def.ui.present) lines.push("present_ui (conversation cards)");
   if (def.project_context) lines.push("project context");
@@ -60,7 +60,7 @@ export function sideEffectingGrantIds(def: AgentDefinition, catalog?: StageflowT
     if (risk.get(tool) === "read") continue;
     ids.add(tool === "save_artifact" ? "publish_artifact" : `stageflow.${tool}`);
   }
-  for (const attachment of def.tools.functions ?? []) ids.add(`function.${attachment.id}`);
+  for (const attachment of def.tools.functions ?? []) if (attachment.chat !== false) ids.add(`function.${attachment.id}`);
   return [...ids].sort();
 }
 

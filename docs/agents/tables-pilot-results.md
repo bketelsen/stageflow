@@ -99,3 +99,9 @@ We stopped the source Host and moved its home and project aside. With networking
 After enabling Frosty locally we asked Qwen to track Beta with log 86. The recipient showed only Beta. We restarted the source Host and confirmed that it still showed only Alpha. Re-exporting produced the same definitions.
 
 Both builds, typecheck and 71 focused tests across seven files passed offline. Tests covered a different table binding, changed function access with regenerated checksums, an existing local function edit, repeated activation and a damaged file. Package verification and installation still happen in the client through separate Host calls.
+
+### Activation review
+
+We activated an existing export twice on an isolated receiving Host. The formatter was attached with `chat: false`. In a new Chromium conversation Qwen used the table tools to record Beta with log 86. The refreshed imported view showed the new finding.
+
+Offline, 416 focused Host tests and 60 console tests passed, alongside typecheck, both builds and the UI size checks. Tests checked that the formatter stays out of chat tools and publishing guidance, invalid programs fail before function creation and local dashboard edits survive unless the operator chooses replacement. The checks and publication are separate requests.

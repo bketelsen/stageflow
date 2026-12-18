@@ -89,12 +89,16 @@ node examples/frosty/share.mjs inspect "$bundle"
 node examples/frosty/share.mjs install "$bundle" "$TARGET" "$MODEL"
 ```
 
-Installation leaves the dashboard inactive. Once you trust the supplied code, run the following command. The final argument selects the files in the folder.
+Installation leaves the dashboard inactive. Review the program, function source, tool description and agent instructions. Once you trust the supplied code, activate it on a Host that supports artifact validation and `chat: false` attachments.
 
 ```bash
-node examples/frosty/share.mjs overview "$TARGET" "$bundle"
+node examples/frosty/share.mjs activate "$bundle" "$TARGET"
 ```
 
-This publishes a new version if the program changed and immediately runs the function on the destination table. The first view should be empty. Frosty can stay disabled while you check it. Enable Frosty locally to try a new finding, then choose **Refresh now**.
+Activation checks the program on the receiving Host before attaching the function. It publishes the view and runs a refresh on the destination table. The older `overview PROJECT DIR` spelling also works. The first view should be empty. Frosty can stay disabled while you check it. Enable Frosty locally to try a new finding, then choose **Refresh now**.
 
-This example shares a single read-only binding from `findings` to `frosty_overview`. The script requests no file, environment or network grants for the function. A different function under the same ID stops activation, even if already attached. Your existing program at `agent:frosty/overview` can be superseded, so keep a copy of local edits. The client makes separate Host requests. If activation stops partway through, check the function and attachment before rerunning the command.
+This example shares a single read-only binding from `findings` to `frosty_overview`. The script requests no file, environment or network grants for the function. A different function under the same ID stops activation, even if already attached. The receiving script limits the imported timeout to five seconds and shows the effective value in `inspect`.
+
+Ordinary agent function attachments expose a description and results to the chat model. Both overview commands set `chat: false` so the formatter stays out of Frosty's chat tools and publishing guidance. Existing sessions keep their pinned settings. Start a new conversation after upgrading an older installation.
+
+Both commands stop if the local dashboard differs. To replace it deliberately, add `--replace` to the command. This leaves a conflicting function alone. The client checks the current view and publishes in separate requests. Avoid concurrent edits during activation. If a later step fails, check the function and attachment before retrying.

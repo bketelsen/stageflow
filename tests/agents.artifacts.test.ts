@@ -109,7 +109,7 @@ const stubTools = ["get_artifact", "save_artifact", "delete_artifact", "get_run"
   run: async () => ({ ok: true, text: "no" }),
 }));
 
-async function openRuntime(overrides: Record<string, unknown>, sessionId = "s1") {
+async function openRuntime(overrides: Record<string, unknown>, sessionId = "s1", projectRoot = "/p") {
   const fake = fakeOpen(async (emit) => {
     emit(assistantEnd);
   });
@@ -117,7 +117,7 @@ async function openRuntime(overrides: Record<string, unknown>, sessionId = "s1")
   owner: LOCAL_OWNER, cwd: "/p", agentDir: "/a", openSession: fake.open, toolkit: () => stubTools });
   await runtime.complete({
     sessionId,
-    projectRoot: "/p",
+    projectRoot,
     definition: definition(overrides),
     messages: [{ role: "user", text: "go" }],
     signal: new AbortController().signal,
@@ -454,6 +454,24 @@ describe("agent publish tool", () => {
     await wrapped.run({ list: true }, ctx);
     await wrapped.run({ key: "stage:sales:summarize/theirs", project_root: "/tmp/sf-agent-project" }, ctx);
     expect(seen.map((args) => args.project_root)).toEqual(["/tmp/sf-agent-project", "/tmp/sf-agent-project"]);
+  });
+
+  it("keeps binding-only functions out of Pi tools, grants and publishing guidance", async () => {
+    const fx = await agentsFixture();
+    fixtures.push(fx);
+    const file = functionFilePath(fx.project, "frosty_overview");
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, await fs.promises.readFile("examples/frosty/frosty_overview.function.yaml"));
+    const functions = [{ id: "frosty_overview", chat: false }];
+    const tools = { ...writeGrant.tools, functions };
+    const opened = (await openRuntime({ tools }, "binding-only", fx.project)).opened[0]!;
+    expect(opened.functionTools).toBeUndefined();
+    expect(opened.toolNames).not.toContain("frosty_overview");
+    expect(opened.systemPrompt).not.toContain("Format the findings overview");
+    expect(grantedToolIds(definition({ tools })).has("function.frosty_overview")).toBe(false);
+    const normal = definition({ tools: { ...tools, functions: [{ id: "frosty_overview" }] } });
+    expect(appendAgentArtifactPrompt("", normal, fx.project)).toContain("Format the findings overview");
+    expect(grantedToolIds(normal).has("function.frosty_overview")).toBe(true);
   });
 
   it("refreshes this agent's live artifact and refuses another owner or project", async () => {

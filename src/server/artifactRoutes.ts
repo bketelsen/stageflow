@@ -11,7 +11,7 @@ import { approveOrigins, readOriginApprovalView, revokeOrigins } from "../artifa
 import { artifactStorageKey } from "../artifacts/keys.js";
 import { artifactLiveManifestFields, artifactOwnerKey, type ArtifactOwner } from "../artifacts/record.js";
 import { ArtifactPublishError, STATIC_CONTENT_MAX_BYTES } from "../artifacts/limits.js";
-import { deletePublishedArtifact, publishArtifact, type PublishRequest } from "../artifacts/publish.js";
+import { deletePublishedArtifact, publishArtifact, validateArtifactContent, type PublishRequest } from "../artifacts/publish.js";
 import { promoteSessionArtifact } from "../artifacts/sessionScope.js";
 import {
   ArtifactQueryError,
@@ -447,6 +447,7 @@ export async function handleArtifactRoutes(
   services: ArtifactHostServices,
 ): Promise<boolean> {
   const list = pathname === "/api/artifacts";
+  const validate = pathname === "/api/artifacts/validate";
   const versions = /^\/api\/artifacts\/([^/]+)\/([^/]+)\/versions$/.exec(pathname);
   const content = /^\/api\/artifacts\/([^/]+)\/([^/]+)\/content$/.exec(pathname);
   const refresh = /^\/api\/artifacts\/([^/]+)\/([^/]+)\/refresh$/.exec(pathname);
@@ -457,7 +458,7 @@ export async function handleArtifactRoutes(
   const promote = /^\/api\/artifacts\/([^/]+)\/([^/]+)\/promote$/.exec(pathname);
   const record = /^\/api\/artifacts\/([^/]+)\/([^/]+)$/.exec(pathname);
   if (
-    !list &&
+    !list && !validate &&
     versions === null &&
     content === null &&
     refresh === null &&
@@ -486,7 +487,7 @@ export async function handleArtifactRoutes(
     json(res, 405, { error: "Method not allowed", code: "artifact.invalid_shape" });
     return true;
   }
-  if ((refresh || query || approve) && method !== "POST") {
+  if ((validate || refresh || query || approve) && method !== "POST") {
     json(res, 405, { error: "Method not allowed", code: "artifact.invalid_shape" });
     return true;
   }
@@ -503,17 +504,17 @@ export async function handleArtifactRoutes(
   const requestOwner = getRequestOwner();
   try {
     const roots = await artifactCall(() => catalogRootsForArtifacts(store));
-    if (list && method === "POST") {
-      const request = publishRequestFromBody(await readLimitedJson(req), roots);
-      const published = await artifactCall(() =>
-        publishArtifact(sqlitePublishStores(db), {
-          ...request,
-          ownerScope: requestOwner,
-          catalog: services.catalog,
-          programs: services.programs,
-        }),
-      );
-      json(res, 200, published);
+    if ((list || validate) && method === "POST") {
+      const request = {
+        ...publishRequestFromBody(await readLimitedJson(req), roots),
+        ownerScope: requestOwner,
+        catalog: services.catalog,
+        programs: services.programs,
+      };
+      const result = validate
+        ? await artifactCall(() => validateArtifactContent(request))
+        : await artifactCall(() => publishArtifact(sqlitePublishStores(db), request));
+      json(res, 200, result);
       return true;
     }
     if (list) {

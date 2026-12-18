@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Agent function attachments support `chat: false` for live artifact bindings. `POST /api/artifacts/validate` checks a program before publication. Frosty uses both during activation and preserves local dashboard changes unless given `--replace`.
 - The [Frosty example](examples/frosty/README.md#share-a-customized-overview) can export the published overview and its function with the agent and schema. Recipients can review and activate the dashboard separately.
 - Agent artifacts link to their source conversation or recent chats in the same project. Agent pages keep the selected project in the URL across navigation and reloads. **Refresh now** in the page header updates the overview and its active table filter.
 - Live artifact bindings can supply a page from a project table to an attached read-only function. The [Frosty overview](examples/frosty/README.md#open-a-live-overview) shows current decisions with a status filter and manual refresh. `reconcileLiveSnapshots` drops snapshots when the bound table changes. Table bindings require approval-free reads and functions without network access. Pages fit the function input budget. Stores can signal missing tables with `TableNotFoundError` from `stageflow/kernel`.

@@ -100,7 +100,7 @@ export function AgentFunctionTools({
         setPending(null);
         return;
       }
-      onChange(current.map((item) => (item.id === prompt.id ? { id: item.id, grants: prompt.grants } : item)));
+      onChange(current.map((item) => (item.id === prompt.id ? { ...item, grants: prompt.grants } : item)));
     } else if (!current.some((item) => item.id === prompt.id)) {
       onChange([...current, { id: prompt.id, grants: prompt.grants }]);
     }
@@ -129,7 +129,7 @@ export function AgentFunctionTools({
     <div className="flex flex-col gap-2" data-testid="agent-function-tools">
       <span className="text-xs font-medium leading-[1.33333] text-[var(--sf-text-2)]">Functions</span>
       <p className="text-xs leading-normal text-[var(--sf-text-3)]">
-        Tool functions this agent can call. Each runs sealed, with only the grants listed beside it.
+        Functions available to this agent. Artifact-only functions stay out of chat.
       </p>
       {attachments.length > 0 ? (
         <div className="flex flex-col gap-1.5">

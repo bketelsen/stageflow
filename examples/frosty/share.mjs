@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { parse, stringify } from "yaml";
 
-const [action, first, second, option] = process.argv.slice(2);
+const { positionals, values } = parseArgs({
+  allowPositionals: true,
+  options: { "with-overview": { type: "boolean" }, replace: { type: "boolean" } },
+});
+const [action, first, second, model] = positionals;
 const [folder, project] = action === "overview" ? [second, first] : [first, second];
 const base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847";
 const token = process.env.STAGEFLOW_CONTROL_TOKEN;
@@ -45,9 +49,13 @@ async function unpack() {
   const supplied = parse(contents[0]);
   const definition = frosty(supplied);
   const ignored = Object.keys(supplied).filter((field) => !isDeepStrictEqual(supplied[field], definition[field]));
+  const overview = hasOverview ? portableOverview(parse(contents[2]), parse(contents[3])) : undefined;
+  if (overview) {
+    overview.fn.timeout_ms = Math.min(overview.fn.timeout_ms ?? 5000, 5000);
+  }
   return {
     definition, columns: JSON.parse(contents[1]),
-    ...(hasOverview ? { overview: portableOverview(parse(contents[2]), parse(contents[3])) } : {}),
+    ...(overview ? { overview: { ...overview, chat: false } } : {}),
     ...(ignored.length ? { ignoredAgentFields: ignored } : {}),
   };
 }
@@ -60,7 +68,7 @@ async function request(route, body) {
     ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.message ?? result.code ?? response.statusText);
+  if (!response.ok) throw new Error(result.message ?? result.error ?? result.code ?? response.statusText);
   return result;
 }
 
@@ -111,12 +119,30 @@ async function loadOverview() {
   };
 }
 
+async function checkOverview(call, view) {
+  if (values.replace) return;
+  const key = "agent:frosty/overview";
+  const record = await call("get_artifact", { key }, "artifact.not_found");
+  if (!record) return;
+  const live = record.live;
+  if (record.kind === "live.declarative" && record.title === view.title && !live.actions?.length) {
+    const { format, library, bindings, refresh } = live;
+    const program = await call("get_artifact", { key, view: "content", version: record.version });
+    if (!program.truncated && program.text === view.content &&
+        isDeepStrictEqual({ format, library, bindings, refresh }, view.manifest)) return;
+  }
+  throw new Error("The local overview differs. Review it and use --replace to publish over it.");
+}
+
 async function overview(call) {
   const { fn, view } = await loadOverview();
   const current = await request("agents/frosty");
+  await checkOverview(call, view);
+  const artifact = { owner: { kind: "agent", agent: "frosty" }, id: "overview", kind: "live.declarative", ...view };
+  await request("artifacts/validate", { ...artifact, project_root: path.resolve(project) });
   const attached = current.definition.tools.functions ?? [];
-  const needsAttachment = !attached.some(({ id }) => id === fn.id);
-  if (needsAttachment || folder !== undefined) {
+  const previous = attached.find(({ id }) => id === fn.id);
+  if (!previous || folder !== undefined) {
     const { functions } = await request("functions");
     if (!functions.some(({ id }) => id === fn.id)) {
       await request("functions", { definition: fn });
@@ -127,38 +153,41 @@ async function overview(call) {
       }
     }
   }
-  if (needsAttachment) {
+  if (!previous || previous.chat !== false) {
     const definition = parse(current.yaml);
     definition.tools ??= {};
-    definition.tools.functions = [...attached, { id: fn.id }];
+    definition.tools.functions = previous
+      ? attached.map((entry) => entry.id === fn.id ? { ...entry, chat: false } : entry)
+      : [...attached, { id: fn.id, chat: false }];
     await request("agents/frosty/save", { definition, baseRevision: current.agent.revision });
   }
-  const saved = await call("save_artifact", {
-    owner: { kind: "agent", agent: "frosty" }, id: "overview", kind: "live.declarative",
-    ...view,
-  });
+  const saved = await call("save_artifact", artifact);
   const refreshed = await call("refresh_artifact", { key: saved.key });
   if (refreshed.errors.length) throw new Error(refreshed.errors[0].code);
   console.log(saved.url);
 }
 
 async function main() {
-  if (action === "sample" && folder) {
+  const counts = { sample: [2], inspect: [2], export: [3], install: [3, 4], overview: [2, 3], activate: [3] };
+  if (!Object.hasOwn(counts, action) || !counts[action].includes(positionals.length) ||
+      positionals.some((value) => !value.trim()) || (values["with-overview"] && action !== "export") ||
+      (values.replace && action !== "activate" && action !== "overview")) {
+    throw new Error("Use sample DIR, inspect DIR, export DIR PROJECT [--with-overview], install DIR PROJECT [MODEL], activate DIR PROJECT [--replace] or overview PROJECT [--replace].");
+  }
+  if (action === "sample") {
     const fixture = new URL("../../tests/fixtures/agents/frosty.agent.yaml", import.meta.url);
     return pack(parse(await readFile(fixture, "utf8")), { evidence: "string", status: "string" });
   }
-  if (action === "inspect" && folder) {
+  if (action === "inspect") {
     console.log(JSON.stringify(await unpack(), null, 2));
     return;
   }
-  if (!project || !["export", "install", "overview"].includes(action)) {
-    throw new Error("Use sample DIR, inspect DIR, export DIR PROJECT [--with-overview], install DIR PROJECT [MODEL] or overview PROJECT [DIR].");
-  }
 
   const client = new Client({ name: "share-frosty", version: "1" });
-  async function call(name, args) {
+  async function call(name, args, missingCode) {
     const result = await client.callTool({ name, arguments: { project_root: path.resolve(project), ...args } });
     const data = JSON.parse(result.content[0].text);
+    if (result.isError && missingCode && data.code === missingCode) return undefined;
     if (result.isError) throw new Error(data.message ?? data.error ?? data.code);
     return data;
   }
@@ -166,12 +195,11 @@ async function main() {
     await client.connect(new StreamableHTTPClientTransport(new URL("/mcp?toolsets=tables,artifacts", base), {
       requestInit: { headers },
     }));
-    if (action === "overview") return await overview(call);
+    if (action === "overview" || action === "activate") return await overview(call);
     if (action === "export") {
-      if (option && option !== "--with-overview") throw new Error("Use export DIR PROJECT [--with-overview].");
       const { definition } = await request("agents/frosty");
       const { columns } = await call("read_table", { table: "findings", limit: 0 });
-      return await pack(definition, columns, option ? await exportOverview(call) : undefined);
+      return await pack(definition, columns, values["with-overview"] ? await exportOverview(call) : undefined);
     }
 
     const { definition, columns, ignoredAgentFields, overview: bundled } = await unpack();
@@ -182,11 +210,11 @@ async function main() {
       if (page.tables.includes("findings")) throw new Error("This project already has a findings table.");
       after = page.next_key;
     } while (after);
-    if (option) definition.model = { id: option };
+    if (model) definition.model = { id: model };
     await request("agents", { definition });
     await call("write_table", { table: "findings", columns });
     console.log("Created an empty findings table. Frosty and public web chat are disabled. Review the agent before enabling it.");
-    if (bundled) console.log("Overview inactive. Review the function and program, then run overview PROJECT DIR.");
+    if (bundled) console.log("Overview inactive. Review the function and program, then run activate DIR PROJECT.");
   } finally {
     await client.close();
   }

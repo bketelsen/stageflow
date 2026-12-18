@@ -510,6 +510,25 @@ function artifactUrl(ownerKey: string, id: string, projectId: string): string {
   return `/artifacts/${encodeURIComponent(ownerKey)}/${encodeURIComponent(id)}?${params.toString()}`;
 }
 
+async function checkContent(input: PublishRequest, fields: ReturnType<typeof validateRequest>, projectRoot: string) {
+  return checkGenUiContent({
+    kind: fields.kind,
+    content: { ...(fields.live ? { live: fields.live } : {}), ...(fields.html ? { html: fields.html } : {}) },
+    program: () => input.bytes.toString("utf8"),
+    projectRoot,
+    mode: "artifact",
+    programs: input.programs ?? createProgramValidation(),
+  });
+}
+
+/** Check content before an owner has attached the functions. Publishing still checks all grants. */
+export async function validateArtifactContent(input: PublishRequest) {
+  const fields = validateRequest(input);
+  const project = resolveProject(input.projectRoot, input.roots);
+  const warnings = await checkContent(input, fields, project.path);
+  return { valid: true, warnings };
+}
+
 export async function publishArtifact(
   stores: PublishStores,
   input: PublishRequest,
@@ -536,16 +555,8 @@ export async function publishArtifact(
       fail(400, "artifact.binding_not_granted", "manifest.bindings", "Table input requires a project artifact");
     }
     const catalog = input.catalog ?? createBindingCatalog();
-    const programs = input.programs ?? createProgramValidation();
     await catalog.assertBindingsAtPublish(project.path, input.owner, bindings);
-    programWarnings = await checkGenUiContent({
-      kind: fields.kind,
-      content: { ...(fields.live ? { live: fields.live } : {}), ...(fields.html ? { html: fields.html } : {}) },
-      program: () => input.bytes.toString("utf8"),
-      projectRoot: project.path,
-      mode: "artifact",
-      programs,
-    });
+    programWarnings = await checkContent(input, fields, project.path);
   }
   if (fields.html && declaredOriginCount(fields.html.csp) > 0) {
     programWarnings = [...programWarnings, { path: "manifest.csp", message: ORIGIN_APPROVAL_WARNING }];

@@ -6,7 +6,7 @@ import { functionPath } from "../../routes";
 
 export type FunctionSlot = "check" | "tool" | "route";
 
-export type FunctionAttachmentDraft = { id: string; grants: FunctionGrant[] };
+export type FunctionAttachmentDraft = { id: string; chat?: boolean; grants: FunctionGrant[] };
 
 const SLOT_KIND: Record<FunctionSlot, FunctionKind> = {
   check: "verification",
@@ -79,7 +79,7 @@ function readAttachments(value: unknown): FunctionAttachmentDraft[] {
   for (const entry of value) {
     if (!isObj(entry) || typeof entry.id !== "string") continue;
     const grants = Array.isArray(entry.grants) ? entry.grants.filter(isObj).map((grant) => ({ ...grant, id: String(grant.id) })) : [];
-    out.push({ id: entry.id, grants: grants as FunctionGrant[] });
+    out.push({ id: entry.id, grants: grants as FunctionGrant[], ...(entry.chat === false ? { chat: false } : {}) });
   }
   return out;
 }
