@@ -32,13 +32,15 @@ node examples/frosty/github.mjs "$SOURCE" snosi firn chairlift
 
 Ask Frosty “Which projects have open pull requests? Link them. Which recent runs failed or were cancelled? Include the observation time.” Existing installations can copy the GitHub paragraph from the [starter instructions](../../tests/fixtures/agents/frosty.agent.yaml) into their agent.
 
-The script makes three anonymous GitHub GETs per repository. It collects repository metadata, up to 100 most recently updated open issues and PRs combined, and ten recent Actions runs across branches. It skips bodies, comments and logs. No GitHub credentials, checkout, agent tools or schedule are needed for collection. GitHub rate limits apply. Treat imported text as untrusted.
+The script makes three anonymous GitHub GETs per repository. It collects repository metadata, up to 100 most recently updated open issues and PRs combined, and up to ten recent Actions runs filtered by the repository’s default branch. The counts cover runs, including repeat workflows. They do not summarize checks for each PR. No GitHub credentials, checkout, agent tools or schedule are needed for collection. GitHub rate limits apply.
 
-Each successful repository gets one write to the project’s `github` table. The importer leaves `findings` alone. If GitHub fails, that repository keeps its previous snapshot and the command stops. Earlier repositories may already have updated. Rerun with the remaining names.
+Frosty can patch any project table and publish reports. To keep normal decisions automatic, the importer excludes issue and PR titles, bodies, comments, logs, workflow names and contributor branch names. It keeps identifiers, source links, GitHub statuses and the repository’s configured default branch. If you extend it to include public prose, use a read-only agent in a separate project or put `stageflow.write_table` and `publish_artifact` on ask-first and review other write grants. An instruction alone cannot enforce this boundary.
+
+Run one import at a time per project. Each successful repository gets one write to the project’s `github` table. The importer leaves `findings` alone. If GitHub fails, that repository keeps its previous snapshot and the command stops. Earlier repositories may already have updated. Rerun with the remaining names.
 
 - Read `github` with `where: {kind: repository}` for each repository’s latest `observed_at`, counts and `snapshot`. Counts describe the fetched pages. `more_open` and `more_runs` indicate further pages.
-- Filter by that `snapshot` for current details. Follow `next_key` until absent. A run records its branch, commit and conclusion or current status. It does not establish whether a PR is ready to merge.
-- Keys identify the repository, issue or PR (`owner/repo#number`), or Actions run. Repeated observations update those keys. Older items outside the latest pages remain in the table. An unfiltered read mixes dates, and disappearance alone cannot establish closure. This pilot has no automatic pruning or historical replay.
+- Filter by that `snapshot` for current details. Follow `next_key` until absent. A run records the branch filter, commit and conclusion or current status. It does not establish whether a PR is ready to merge.
+- Use the `ref` field and `url` to identify an item. Each repository uses one summary row and reuses up to 110 detail slots. Slots left over from a longer page become empty `stale` rows. Never use a slot key as a finding key. Disappearance from a page does not establish closure. A report bound to the table sees only its first page, so check for partial results.
 
 ## Export and review
 

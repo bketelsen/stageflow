@@ -5,7 +5,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 const columns = {
   repo: "string", snapshot: "string", observed_at: "string", kind: "string", url: "string",
-  title: "string", state: "string", updated_at: "string", branch: "string", sha: "string",
+  ref: "string", state: "string", updated_at: "string", branch: "string", sha: "string",
   issues: "number", pull_requests: "number", runs: "number", more_open: "boolean", more_runs: "boolean",
 };
 
@@ -18,31 +18,39 @@ async function page(endpoint) {
   return { data: await response.json(), more: response.headers.get("link")?.includes('rel="next"') ?? false };
 }
 
-async function snapshot(name) {
+async function snapshot(name, previous) {
   const repo = "frostyard/" + name.toLowerCase();
   const { data } = await page(repo);
   if (data.private !== false || data.full_name.toLowerCase() !== repo) throw new Error("Expected a public Frostyard repository.");
+  const branch = data.default_branch;
   const open = await page(repo + "/issues?state=open&sort=updated&direction=desc&per_page=100");
-  const runs = await page(repo + "/actions/runs?per_page=10");
+  const runs = await page(repo + "/actions/runs?per_page=10&branch=" + encodeURIComponent(branch));
   const pulls = open.data.filter((item) => item.pull_request).length;
   const shared = { repo, snapshot: randomUUID(), observed_at: new Date().toISOString() };
-  const row = (key, item, fields) => ({
-    key, set: { ...shared, url: item.html_url, updated_at: item.updated_at, ...fields },
+  const row = (item, fields) => ({ ...shared, url: item.html_url, updated_at: item.updated_at, ...fields });
+  const summary = row(data, {
+    kind: "repository", state: data.archived ? "archived" : "active", branch,
+    issues: open.data.length - pulls, pull_requests: pulls, runs: runs.data.workflow_runs.length,
+    more_open: open.more, more_runs: runs.more,
   });
-  return [
-    row(repo, data, {
-      kind: "repository", title: data.full_name, state: data.archived ? "archived" : "active",
-      issues: open.data.length - pulls, pull_requests: pulls, runs: runs.data.workflow_runs.length,
-      branch: data.default_branch, more_open: open.more, more_runs: runs.more,
-    }),
-    ...open.data.map((item) => row(repo + "#" + item.number, item, {
-      kind: item.pull_request ? "pull_request" : "issue", title: item.title, state: item.state,
+  // The repository owns the branch name. Never copy contributor titles, run names or fork branch names.
+  const details = [
+    ...open.data.map((item) => row(item, {
+      kind: item.pull_request ? "pull_request" : "issue", ref: repo + "#" + item.number, state: item.state,
     })),
-    ...runs.data.workflow_runs.map((run) => row(repo + "/actions/runs/" + run.id, run, {
-      kind: "run", title: run.name ?? run.path, state: run.conclusion ?? run.status,
-      sha: run.head_sha, branch: run.head_branch ?? "",
+    ...runs.data.workflow_runs.map((run) => row(run, {
+      kind: "run", ref: repo + "/actions/runs/" + run.id, state: run.conclusion ?? run.status, sha: run.head_sha, branch,
     })),
   ];
+  // Tables patch rows. Reuse bounded slots and clear fields when a slot changes kind or leaves the page.
+  const rows = [{ key: repo, set: summary }];
+  const empty = { repo, kind: "stale", state: "stale", snapshot: "", observed_at: "", updated_at: "", url: "", ref: "", sha: "", branch: "" };
+  const oldCount = previous ? previous.issues + previous.pull_requests + previous.runs : 0;
+  const count = Math.max(details.length, Math.min(110, oldCount));
+  for (let i = 0; i < count; i++) {
+    rows.push({ key: repo + ":" + i, set: { ...empty, ...details[i] } });
+  }
+  return rows;
 }
 
 export async function collect(project, names, base, token) {
@@ -50,18 +58,35 @@ export async function collect(project, names, base, token) {
     throw new Error("Use github.mjs PROJECT REPO [REPO ...] with short repository names under frostyard.");
   }
   const client = new Client({ name: "frosty-github", version: "1" });
+  async function call(name, args) {
+    const result = await client.callTool({ name, arguments: { project_root: path.resolve(project), ...args } });
+    if (result.isError) throw new Error(result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  }
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL("/mcp?toolsets=tables", base), {
       requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
     }));
-    for (const name of names) {
-      const rows = await snapshot(name);
-      const result = await client.callTool({
-        name: "write_table", arguments: { project_root: path.resolve(project), table: "github", columns, rows },
-      });
-      if (result.isError) throw new Error(result.content[0].text);
-      const { repo, observed_at, issues, pull_requests, runs, more_open, more_runs } = rows[0].set;
-      console.log(JSON.stringify({ repo, observed_at, issues, pull_requests, runs, more_open, more_runs }));
+    const previous = new Map();
+    let after;
+    do {
+      const page = await call("read_table", { after });
+      if (page.tables.includes("github")) {
+        let cursor;
+        do {
+          const result = await call("read_table", { table: "github", where: { kind: "repository" }, after: cursor });
+          for (const { key, values } of result.rows) previous.set(key, values);
+          cursor = result.next_key;
+        } while (cursor);
+        break;
+      }
+      after = page.next_key;
+    } while (after);
+    for (const name of new Set(names.map((name) => name.toLowerCase()))) {
+      const rows = await snapshot(name, previous.get("frostyard/" + name));
+      await call("write_table", { table: "github", columns, rows });
+      const { repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs } = rows[0].set;
+      console.log(JSON.stringify({ repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs }));
     }
   } finally {
     await client.close();
