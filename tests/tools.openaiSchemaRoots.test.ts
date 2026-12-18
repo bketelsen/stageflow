@@ -31,6 +31,18 @@ const FORK: ForkEmitContext = {
 };
 const LOOP = { target: "draft" } as unknown as FeedbackLoopConfig;
 
+describe("serialized stage tool schemas", () => {
+  it("keeps TypeBox optional markers out of provider requests", () => {
+    for (const tool of [
+      createEmitStageEnvelopeTool({}),
+      createEmitStageEnvelopeTool({}, { type: "object" }, undefined, undefined, undefined, LOOP),
+      createWorkingStateTool({ store: {} as never, persist: () => {} }),
+    ]) {
+      expect(JSON.stringify(tool.parameters), tool.name).not.toContain('"~optional"');
+    }
+  });
+});
+
 describe("tool parameter roots are OpenAI-compatible objects", () => {
   it("emit_stage_envelope in every context", () => {
     const payload = { type: "object", properties: { answer: { type: "string" } }, required: ["answer"] };

@@ -110,14 +110,15 @@ function emitStageEnvelopeParameters(input: {
       checklist_attestations: checklistAttestationsSchema(),
       stage_id: Type.Optional(Type.String()),
       notes: Type.Optional(Type.String()),
-      payload: Type.Optional({ ...payloadValue, description: payloadNote } as TSchema),
+      payload: Type.Optional(Type.With(payloadValue, { description: payloadNote })),
       fork_choice: Type.Optional(Type.Array(Type.String(), { description: forkNote })),
       ...(input.feedbackLoopEmitContext !== undefined
         ? {
-            feedback_loop: Type.Optional({
-              ...feedbackLoopActionSchema(input.feedbackLoopEmitContext),
-              description: "Required when status is success; not allowed on failure.",
-            } as TSchema),
+            feedback_loop: Type.Optional(
+              Type.With(feedbackLoopActionSchema(input.feedbackLoopEmitContext), {
+                description: "Required when status is success; not allowed on failure.",
+              }),
+            ),
           }
         : {}),
     },

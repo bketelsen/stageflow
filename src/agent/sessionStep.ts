@@ -321,7 +321,13 @@ export async function openSessionStep(input: SessionStepInput): Promise<OpenSess
       return { ok: true as const, model: resolved.model, thinkingLevel: resolved.thinkingLevel };
     };
     const applyModel = async (resolved: { model: NonNullable<AgentSession["model"]>; thinkingLevel?: string }) => {
-      await live.setModel(resolved.model);
+      const { model } = resolved;
+      // Pi's strict schemas turn optional fields into nullable unions. Even the default
+      // stage tools exceed Anthropic's request-wide limit of 16 union parameters.
+      const useStandardTools = input.purpose === "stage" && model.provider === "anthropic" && model.api === "anthropic-messages";
+      await live.setModel(useStandardTools
+        ? { ...model, compat: { ...model.compat, supportsStrictTools: false } }
+        : model);
       const thinkingLevel = (resolved.thinkingLevel ?? input.defaultThinkingLevel) as
         | Parameters<AgentSession["setThinkingLevel"]>[0]
         | undefined;
@@ -337,7 +343,8 @@ export async function openSessionStep(input: SessionStepInput): Promise<OpenSess
       return fail({ kind: "model_not_found", message: resolved.message });
     }
     try {
-      await input.onResolvedModel?.(await applyModel(resolved));
+      const selected = await applyModel(resolved);
+      await input.onResolvedModel?.(selected);
     } catch (error) {
       await cleanup();
       return fail({ kind: "set_model_failed", message: errorText(error) });
