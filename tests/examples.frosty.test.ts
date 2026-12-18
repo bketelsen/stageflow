@@ -186,6 +186,55 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
   }
 }, 30_000);
 
+it("refreshes both installations independently and warns about invalid targets without blocking saves", async () => {
+  vi.stubEnv("STAGEFLOW_AGENT_SCHEDULE_TICK_INTERVAL_MS", "100");
+  const { host, source, target, sample, share, agent, table, close } = await setup();
+  const schedule = async (project: string, id: string) => {
+    const current = await agent(project);
+    const definition = parse(current.yaml);
+    definition.tools.stageflow.groups = ["tables", "artifacts.write", "artifacts.refresh"];
+    definition.schedule = { cron: "* * * * * *", refresh_artifact: id };
+    const saved = await fetch(host.url + "/api/agents/frosty/save?project_root=" + encodeURIComponent(project), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ definition, baseRevision: current.agent.revision }),
+    });
+    expect(saved.ok).toBe(true);
+    return (await saved.json()).warnings;
+  };
+  try {
+    await share("sample", sample);
+    const warning = expect.objectContaining({ code: "agent.schedule_artifact_unavailable" });
+    for (const project of [source, target]) {
+      await share("install", sample, project, "local/test");
+      expect((await agent(project)).definition.schedule).toBeUndefined();
+      if (project === target) {
+        expect(await schedule(target, "overview")).toContainEqual(warning);
+        const note = await mcpCall(host.url, "save_artifact", {
+          project_root: target, owner: { kind: "agent", agent: "frosty" }, id: "note", title: "Note", kind: "static.text", content: "Note",
+        });
+        expect(note.isError).toBe(false);
+        expect(await schedule(target, "note")).toContainEqual(warning);
+      }
+      await share("overview", project);
+      expect(await schedule(project, "overview")).not.toContainEqual(warning);
+      await table(project, "write_table", { rows: [{ key: path.basename(project), set: { status: "open" } }] });
+      const enabled = await fetch(host.url + "/api/agents/frosty/enable?project_root=" + encodeURIComponent(project), { method: "POST" });
+      expect(enabled.ok).toBe(true);
+    }
+    for (const project of [source, target]) {
+      const query = "?project_root=" + encodeURIComponent(project);
+      await vi.waitFor(async () => {
+        const data = await fetch(host.url + "/api/artifacts/agent:frosty/overview/data" + query);
+        expect(await data.json()).toMatchObject({ snapshots: [{ value: { open: 1, rows: [{ key: path.basename(project) }] } }] });
+      }, { timeout: 10_000, interval: 200 });
+      const sessions = await fetch(host.url + "/api/agents/frosty/sessions" + query);
+      expect(await sessions.json()).toMatchObject({ sessions: [], stats: { total: 0 } });
+    }
+  } finally {
+    await close();
+  }
+}, 30_000);
+
 it("shares the edited overview without running it on install or copying snapshots", async () => {
   const { host, source, target, bundle, sample, share, agent, table, close } = await setup();
   try {

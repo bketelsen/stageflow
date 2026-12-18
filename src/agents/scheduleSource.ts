@@ -2,7 +2,7 @@ import { Cron } from "croner";
 import { Clock, Effect } from "effect";
 import type { AgentSchedule } from "../config/loadAgent.js";
 import { runEffect } from "../effect/runEffect.js";
-import type { OwnerScope } from "../owner/ownerScope.js";
+import { sameOwner, type OwnerScope } from "../owner/ownerScope.js";
 import type { RunStoreService } from "../runstore/runStoreEffect.js";
 import type { TimerRecord, TimerStore } from "../timers/timerStore.js";
 import { TimerStoreService } from "../timers/timerStoreEffect.js";
@@ -20,18 +20,25 @@ export function agentScheduleTickIntervalMsFromEnv(
   return parsed;
 }
 
-function computeNextRunAt(schedule: AgentSchedule, from: Date): Date | null {
-  const job = new Cron(
-    schedule.cron,
-    schedule.timezone !== undefined ? { timezone: schedule.timezone } : {},
-  );
-  return job.nextRun(from);
+type Candidate = { projectRoot: string; agentId: string; schedule: AgentSchedule };
+
+function occurrence(schedule: AgentSchedule, now: Date, stored?: string) {
+  const job = new Cron(schedule.cron, schedule.timezone !== undefined ? { timezone: schedule.timezone } : {});
+  const following = job.nextRun(now);
+  const saved = stored && Number.isFinite(Date.parse(stored)) ? new Date(stored) : null;
+  // Keep an overdue occurrence for catch-up only if it still belongs to the current schedule.
+  const due = saved && job.match(saved) && (!following || saved <= following) ? saved : following;
+  return { due, following };
 }
 
-export type AgentScheduleFireEvent = {
-  agentId: string;
-  message: string;
-};
+export type AgentScheduleFireEvent = Pick<Candidate, "projectRoot" | "agentId"> &
+  ({ message: string } | { refreshArtifact: string });
+
+function scheduleEvent({ projectRoot, agentId, schedule }: Candidate): AgentScheduleFireEvent {
+  return schedule.refresh_artifact !== undefined
+    ? { projectRoot, agentId, refreshArtifact: schedule.refresh_artifact }
+    : { projectRoot, agentId, message: schedule.message ?? "Scheduled check-in." };
+}
 
 type AgentSchedulePayload = { projectRoot: string; agentId: string };
 
@@ -46,6 +53,7 @@ export function agentScheduleReconcileTimerId(projectRoot: string): string {
 export type AgentScheduleSourceOptions = {
   service: AgentService;
   projectRoot: string;
+  additionalProjects?: () => Promise<string[]>;
   /** `STAGEFLOW_AGENT_SCHEDULE_TICK_INTERVAL_MS`: how often schedules are re-read. `0` disables the source. */
   intervalMs?: number;
   /** Where the source keeps its timers. */
@@ -65,6 +73,7 @@ export type AgentScheduleSourceOptions = {
 export class AgentScheduleSource {
   private readonly service: AgentService;
   private readonly projectRoot: string;
+  private readonly additionalProjects: AgentScheduleSourceOptions["additionalProjects"];
   private readonly intervalMs: number;
   private readonly nowOverride: (() => Date) | undefined;
   private readonly now: () => Date;
@@ -75,7 +84,7 @@ export class AgentScheduleSource {
   private onFire: ((event: AgentScheduleFireEvent) => Promise<void>) | undefined;
   /** Timer ids this process has set, so an agent whose schedule went away gets cancelled. */
   private readonly known = new Set<string>();
-  /** Agents with a scheduled turn still in flight. */
+  /** Agents with a scheduled action still in flight. */
   private readonly running = new Set<string>();
 
   constructor(options: AgentScheduleSourceOptions) {
@@ -84,6 +93,7 @@ export class AgentScheduleSource {
     this.poke = options.poke ?? (() => {});
     this.service = options.service;
     this.projectRoot = options.projectRoot;
+    this.additionalProjects = options.additionalProjects;
     this.intervalMs = options.intervalMs ?? DEFAULT_AGENT_SCHEDULE_TICK_INTERVAL_MS;
     this.nowOverride = options.now;
     this.now = options.now ?? (() => new Date());
@@ -101,6 +111,36 @@ export class AgentScheduleSource {
       : Clock.currentTimeMillis.pipe(Effect.map((ms) => new Date(ms)));
   }
 
+  private async projects(): Promise<Set<string>> {
+    return new Set([this.projectRoot, ...(await this.additionalProjects?.() ?? [])]);
+  }
+
+  private async candidates(root?: string): Promise<Candidate[]> {
+    const projects = await this.projects();
+    const candidates: Candidate[] = [];
+    for (const projectRoot of projects) {
+      if (root !== undefined && root !== projectRoot) continue;
+      try {
+        for (const agent of await this.service.scheduledAgents(projectRoot)) {
+          candidates.push({ projectRoot, ...agent });
+        }
+      } catch (error) {
+        this.logError(`agent schedule scan failed: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return candidates;
+  }
+
+  private async timing({ projectRoot, agentId, schedule }: Candidate, now: Date) {
+    const stored = await this.service.schedules.nextRun(projectRoot, agentId);
+    try {
+      return { ...occurrence(schedule, now, stored), stored };
+    } catch (error) {
+      this.logError(`invalid schedule for agent "${agentId}": ${error instanceof Error ? error.message : String(error)}`);
+      return { due: null, following: null, stored };
+    }
+  }
+
   private get reconcileTimerId(): string {
     return agentScheduleReconcileTimerId(this.projectRoot);
   }
@@ -109,8 +149,8 @@ export class AgentScheduleSource {
     this.onFire = onFire;
     if (this.intervalMs <= 0) {
       await this.timers.cancel(this.owner, this.reconcileTimerId);
-      for (const candidate of await this.service.scheduledAgents(this.projectRoot).catch(() => [])) {
-        await this.timers.cancel(this.owner, agentScheduleTimerId(this.projectRoot, candidate.agentId));
+      for (const candidate of await this.candidates()) {
+        await this.timers.cancel(this.owner, agentScheduleTimerId(candidate.projectRoot, candidate.agentId));
       }
       return;
     }
@@ -133,11 +173,11 @@ export class AgentScheduleSource {
     };
   }
 
-  private agentTimer(agentId: string, dueAt: Date): TimerRecord {
-    const payload: AgentSchedulePayload = { projectRoot: this.projectRoot, agentId };
+  private agentTimer({ projectRoot, agentId }: Candidate, dueAt: Date): TimerRecord {
+    const payload: AgentSchedulePayload = { projectRoot, agentId };
     return {
       owner: this.owner,
-      timerId: agentScheduleTimerId(this.projectRoot, agentId),
+      timerId: agentScheduleTimerId(projectRoot, agentId),
       kind: "agent.schedule",
       dueAt: dueAt.toISOString(),
       payload,
@@ -147,7 +187,7 @@ export class AgentScheduleSource {
   /**
    * `trigger.reconcile` handler for agent schedules: re-arm itself, then make the
    * timers match the enabled schedules. The stored next run (`service.schedules`)
-   * stays the source of truth; a schedule edited to fire sooner moves it up.
+   * is reused while it still matches the schedule.
    */
   reconcile(): Effect.Effect<void, unknown, TimerStoreService | RunStoreService> {
     const source = this;
@@ -156,33 +196,17 @@ export class AgentScheduleSource {
       const timers = yield* TimerStoreService;
       const now = yield* source.nowEffect;
       yield* timers.set(source.reconcileTimer(new Date(now.getTime() + source.intervalMs)));
-      const candidates = yield* Effect.tryPromise(() => source.service.scheduledAgents(source.projectRoot));
+      const candidates = yield* Effect.tryPromise(() => source.candidates());
       const wanted = new Set<string>();
       for (const candidate of candidates) {
-        let following: Date | null;
-        try {
-          following = computeNextRunAt(candidate.schedule, now);
-        } catch (err) {
-          source.logError(
-            `invalid schedule for agent "${candidate.agentId}": ${err instanceof Error ? err.message : String(err)}`,
-          );
-          continue;
+        const { due, stored } = yield* Effect.tryPromise(() => source.timing(candidate, now));
+        if (!due) continue;
+        const timer = source.agentTimer(candidate, due);
+        if (stored !== timer.dueAt) {
+          yield* Effect.promise(() => source.service.schedules.setNextRun(candidate.projectRoot, candidate.agentId, timer.dueAt));
         }
-        const stored = yield* Effect.promise(() => source.service.schedules.nextRun(source.projectRoot, candidate.agentId));
-        let dueAt: Date | null;
-        if (stored === undefined || Number.isNaN(Date.parse(stored))) {
-          dueAt = following;
-          if (following) yield* Effect.promise(() => source.service.schedules.setNextRun(source.projectRoot, candidate.agentId, following.toISOString()));
-        } else if (Date.parse(stored) > now.getTime() && following && following.getTime() < Date.parse(stored)) {
-          // A schedule edited to fire sooner must not wait out the old next run.
-          dueAt = following;
-          yield* Effect.promise(() => source.service.schedules.setNextRun(source.projectRoot, candidate.agentId, following.toISOString()));
-        } else {
-          dueAt = new Date(stored);
-        }
-        if (dueAt === null) continue;
-        wanted.add(agentScheduleTimerId(source.projectRoot, candidate.agentId));
-        yield* timers.set(source.agentTimer(candidate.agentId, dueAt));
+        wanted.add(timer.timerId);
+        yield* timers.set(timer);
       }
       for (const timerId of source.known) {
         if (!wanted.has(timerId)) yield* timers.cancel(source.owner, timerId);
@@ -194,7 +218,7 @@ export class AgentScheduleSource {
 
   /**
    * `agent.schedule` handler: re-arm for the next occurrence (from now), run the
-   * scheduled turn, and store the next run. An agent whose schedule went away, or
+   * scheduled action, and store the next run. An agent whose schedule went away, or
    * a stopped source, is not re-armed. A host that was down past a due time fires
    * once, not once per missed occurrence.
    */
@@ -203,10 +227,9 @@ export class AgentScheduleSource {
     return Effect.gen(function* () {
       const onFire = source.onFire;
       if (onFire === undefined || source.intervalMs <= 0) return;
-      const { agentId } = timer.payload as AgentSchedulePayload;
-      const candidates = yield* Effect.tryPromise(() => source.service.scheduledAgents(source.projectRoot)).pipe(
-        Effect.catch(() => Effect.succeed([])),
-      );
+      const { agentId, projectRoot } = timer.payload as AgentSchedulePayload;
+      if (!projectRoot || !sameOwner(timer.owner, source.owner)) return;
+      const candidates = yield* Effect.tryPromise(() => source.candidates(projectRoot));
       const candidate = candidates.find((c) => c.agentId === agentId);
       if (candidate === undefined) {
         source.known.delete(timer.timerId);
@@ -214,33 +237,35 @@ export class AgentScheduleSource {
       }
       const timers = yield* TimerStoreService;
       const now = yield* source.nowEffect;
-      let following: Date | null = null;
-      try {
-        following = computeNextRunAt(candidate.schedule, now);
-      } catch (err) {
-        source.logError(
-          `invalid schedule for agent "${agentId}": ${err instanceof Error ? err.message : String(err)}`,
-        );
+      const { due, following, stored } = yield* Effect.tryPromise(() => source.timing(candidate, now));
+      if (!due) return;
+      const next = due > now ? due : following;
+      if (next) {
+        const nextTimer = source.agentTimer(candidate, next);
+        if (stored !== nextTimer.dueAt) {
+          yield* Effect.promise(() => source.service.schedules.setNextRun(projectRoot, agentId, nextTimer.dueAt));
+        }
+        yield* timers.set(nextTimer);
       }
-      if (following) yield* timers.set(source.agentTimer(agentId, following));
+      if (due > now) return;
       // The turn runs detached: awaiting a whole model turn here would hold the driver's single
       // fiber and delay every schedule trigger and GitHub poll behind it. A turn still running
       // when the next occurrence is due is not started a second time.
-      if (following) yield* Effect.promise(() => source.service.schedules.setNextRun(source.projectRoot, agentId, following.toISOString()));
-      if (source.running.has(agentId)) {
+      const key = agentScheduleTimerId(projectRoot, agentId);
+      if (source.running.has(key)) {
         source.logError(`scheduled turn skipped for agent "${agentId}": previous turn still running`);
         return;
       }
-      source.running.add(agentId);
+      source.running.add(key);
       void Promise.resolve()
-        .then(() => onFire({ agentId, message: candidate.schedule.message ?? "Scheduled check-in." }))
+        .then(() => onFire(scheduleEvent(candidate)))
         .catch((err: unknown) => {
           source.logError(
-            `scheduled turn failed for agent "${agentId}": ${err instanceof Error ? err.message : String(err)}`,
+            `scheduled ${candidate.schedule.refresh_artifact ? "refresh" : "turn"} failed for agent "${agentId}": ${err instanceof Error ? err.message : String(err)}`,
           );
         })
         .finally(() => {
-          source.running.delete(agentId);
+          source.running.delete(key);
         });
     });
   }
@@ -253,17 +278,9 @@ export class AgentScheduleSource {
     if (this.intervalMs <= 0) return null;
     const now = this.now();
     let earliest: number | undefined;
-    for (const candidate of await this.service.scheduledAgents(this.projectRoot)) {
-      const stored = await this.service.schedules.nextRun(this.projectRoot, candidate.agentId);
-      let at = stored === undefined ? NaN : Date.parse(stored);
-      if (Number.isNaN(at)) {
-        try {
-          at = computeNextRunAt(candidate.schedule, now)?.getTime() ?? NaN;
-        } catch {
-          continue;
-        }
-      }
-      if (!Number.isNaN(at) && (earliest === undefined || at < earliest)) earliest = at;
+    for (const candidate of await this.candidates()) {
+      const { due } = await this.timing(candidate, now);
+      if (due && (earliest === undefined || due.getTime() < earliest)) earliest = due.getTime();
     }
     return earliest === undefined ? null : new Date(earliest).toISOString();
   }
@@ -275,39 +292,23 @@ export class AgentScheduleSource {
    */
   async tick(onFire: (event: AgentScheduleFireEvent) => Promise<void>): Promise<void> {
     const now = this.now();
-    for (const candidate of await this.service.scheduledAgents(this.projectRoot)) {
-      let following: Date | null;
-      try {
-        following = computeNextRunAt(candidate.schedule, now);
-      } catch (err) {
-        this.logError(
-          `invalid schedule for agent "${candidate.agentId}": ${err instanceof Error ? err.message : String(err)}`,
-        );
-        continue;
-      }
-      const stored = await this.service.schedules.nextRun(this.projectRoot, candidate.agentId);
-      if (stored === undefined) {
-        if (following) await this.service.schedules.setNextRun(this.projectRoot, candidate.agentId, following.toISOString());
-        continue;
-      }
-      if (Date.parse(stored) > now.getTime()) {
-        // A schedule edited to fire sooner must not wait out the old next run.
-        if (following && following.getTime() < Date.parse(stored)) {
-          await this.service.schedules.setNextRun(this.projectRoot, candidate.agentId, following.toISOString());
+    for (const candidate of await this.candidates()) {
+      const { due, following, stored } = await this.timing(candidate, now);
+      if (!due) continue;
+      if (due > now) {
+        if (stored !== due.toISOString()) {
+          await this.service.schedules.setNextRun(candidate.projectRoot, candidate.agentId, due.toISOString());
         }
         continue;
       }
       try {
-        await onFire({
-          agentId: candidate.agentId,
-          message: candidate.schedule.message ?? "Scheduled check-in.",
-        });
+        await onFire(scheduleEvent(candidate));
       } catch (err) {
         this.logError(
-          `scheduled turn failed for agent "${candidate.agentId}": ${err instanceof Error ? err.message : String(err)}`,
+          `scheduled ${candidate.schedule.refresh_artifact ? "refresh" : "turn"} failed for agent "${candidate.agentId}": ${err instanceof Error ? err.message : String(err)}`,
         );
       } finally {
-        if (following) await this.service.schedules.setNextRun(this.projectRoot, candidate.agentId, following.toISOString());
+        if (following) await this.service.schedules.setNextRun(candidate.projectRoot, candidate.agentId, following.toISOString());
       }
     }
   }

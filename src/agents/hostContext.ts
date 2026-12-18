@@ -41,6 +41,7 @@ export type AgentHostContext = {
   inbound: AgentInboundRouter;
   publicChat: PublicWebChat;
   chat: AgentChatController;
+  refreshScheduledArtifact(projectRoot: string, agentId: string, id: string): Promise<void>;
   /** Chat artifact actions: read-only binding, user message, or a gated tool call. */
   uiEvents: UiEventHandler;
   /** Eval tool gates by session id; the eval runner registers a gate for each eval session it opens. */
@@ -159,6 +160,10 @@ export async function createAgentHostContext(options: {
   const consumerAuthorization = () => options.consumerAuthorizationSource?.() ?? options.consumerAuthorization;
   const functions = options.functions.forOwner(options.hostOwner);
   const agentStore = new SqliteAgentStore(options.connection);
+  const loadArtifact = async (root: string, key: string) => {
+    const roots = options.toolkitDeps?.store ? await catalogRootsForArtifacts(options.toolkitDeps.store, options.hostOwner) : [];
+    return loadChatArtifact(sqliteArtifactStore(options.connection), options.hostOwner, roots, root, key);
+  };
   const service = new AgentService({
     owner: options.hostOwner,
     store: agentStore,
@@ -169,15 +174,18 @@ export async function createAgentHostContext(options: {
         functions.service.pinSession(projectRoot, sessionId, functionIds),
     },
     purgeSessionArtifacts: (ids) => purgeSessionArtifacts(sqliteArtifactStore(options.connection), options.hostOwner, ids),
-    environment:
-      options.environment ??
-      createAgentEnvironment({
+    environment: {
+      ...(options.environment ?? createAgentEnvironment({
         owner: options.hostOwner,
         agentDir: options.agentDir,
         cwd: options.cwd,
         ...(options.channels ? { channels: options.channels, channelHost: () => options.channels?.host() } : {}),
         ...(options.modelCatalog ? { modelCatalog: options.modelCatalog } : {}),
-      }),
+      })),
+      async hasLiveArtifact(root, agentId, id) {
+        return loadArtifact(root, `agent:${agentId}/${id}`).then(() => true, () => false);
+      },
+    },
     getConsumerPublication: () => {
       const auth = consumerAuthorization();
       return auth ? { identityEnabled: true, hasChannelConnection: (agentId, connectionId) => auth.hasChannelConnection(agentId, connectionId) } : undefined;
@@ -302,13 +310,19 @@ export async function createAgentHostContext(options: {
     if (value?.contact.ok !== false) contactCache.set(connectionId, { at: Date.now(), value });
     return value;
   };
+  const refreshScheduledArtifact = async (root: string, agentId: string, id: string) => {
+    const artifact = await loadArtifact(root, `agent:${agentId}/${id}`);
+    const result = await artifacts.refresh.refreshArtifact(
+      options.connection,
+      { owner: options.hostOwner, projectRoot: artifact.projectRoot, projectId: artifact.projectId, functions },
+      artifact.storageKey,
+    );
+    if (result.last_error_code) throw new Error(result.last_error_code);
+  };
   const uiEvents = createUiEventHandler({
     service,
     chat,
-    loadArtifact: async (projectRoot, key) => {
-      const roots = options.toolkitDeps?.store ? await catalogRootsForArtifacts(options.toolkitDeps.store) : [];
-      return loadChatArtifact(sqliteArtifactStore(options.connection), options.hostOwner, roots, projectRoot, key);
-    },
+    loadArtifact,
     query: (artifact, request) =>
       artifacts.queries.queryBinding(
         options.connection,
@@ -321,7 +335,7 @@ export async function createAgentHostContext(options: {
   channelListeners?.start();
   if (options.listenOnChannels) await delivery.start();
   if (options.listenOnChannels) void inbound.resumeInterrupted().catch((error) => console.error(`agent resume failed: ${String(error)}`));
-  return { service, chat, uiEvents, evalGates, evalConsumers, backend, inbound, publicChat, channelContact, ...(channelListeners ? { channelListeners } : {}), delivery, stop: async () => {
+  return { service, chat, refreshScheduledArtifact, uiEvents, evalGates, evalConsumers, backend, inbound, publicChat, channelContact, ...(channelListeners ? { channelListeners } : {}), delivery, stop: async () => {
       delivery.stop();
       await channelListeners?.stop();
       // The Host owns every runtime session's lifetime: nothing outlives it.

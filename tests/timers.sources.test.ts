@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentScheduleSource } from "../src/agents/scheduleSource.js";
 import { triggerStoreId } from "../src/config/triggerCatalog.js";
-import { LOCAL_OWNER } from "../src/owner/ownerScope.js";
+import { LOCAL_OWNER, ownerScope } from "../src/owner/ownerScope.js";
 import { clearFindProjectRootCacheForTests } from "../src/project/findProjectRoot.js";
 import { createRunStore } from "../src/runstore/createStore.js";
 import type { RunStore } from "../src/runstore/port.js";
@@ -361,7 +361,7 @@ describe("agent schedules on durable timers", () => {
     time.advance(3 * 24 * 60 * 60 * 1000); // the Host was "down" for three missed runs
     await run();
     expect(onFire).toHaveBeenCalledOnce();
-    expect(onFire).toHaveBeenCalledWith({ agentId: "digest", message: "Post the digest" });
+    expect(onFire).toHaveBeenCalledWith({ projectRoot: project, agentId: "digest", message: "Post the digest" });
     expect(await service.schedules.nextRun(project, "digest")).toBe("2026-10-19T09:00:00.000Z");
     expect(await timers.nextDueAt()).toBe("2026-10-19T09:00:00.000Z");
 
@@ -369,6 +369,78 @@ describe("agent schedules on durable timers", () => {
     time.advance(24 * 60 * 60 * 1000);
     await run();
     expect(onFire, "a disabled agent never fires again").toHaveBeenCalledOnce();
+  });
+
+  it("ignores due timers from another project or owner with the same agent id", async () => {
+    const fixture = await agentsFixture();
+    fixtureList.push(fixture);
+    const { service, project, clock } = fixture;
+    await service.create(project, agentInput("digest", {
+      schedule: { cron: "0 9 * * *", timezone: "UTC", refresh_artifact: "overview" },
+      tools: { stageflow: { tools: ["refresh_artifact"] } },
+    }), { source: "console" });
+    await service.setEnabled(project, "digest", true, { source: "console" });
+    const timers = new MemoryTimerStore();
+    const source = new AgentScheduleSource({ owner: LOCAL_OWNER, service, projectRoot: project, timers, now: () => clock.now });
+    const onFire = vi.fn(async () => undefined);
+    await source.start(onFire);
+    const handlers = { "agent.schedule": (timer: Parameters<typeof source.fire>[0]) => source.fire(timer) };
+    const run = () => runDueTimers({ timers, runStore: dummyRunStore, handlers, nowIso: clock.now.toISOString() });
+    const dueAt = "2026-10-15T09:00:00.000Z";
+    await service.schedules.setNextRun(project, "digest", dueAt);
+    const timer = { kind: "agent.schedule", dueAt, payload: { projectRoot: project, agentId: "digest" } } as const;
+    await timers.set({ ...timer, owner: ownerScope("other"), timerId: "other-owner" });
+    await timers.set({ ...timer, owner: LOCAL_OWNER, timerId: "other-project", payload: { ...timer.payload, projectRoot: project + "-other" } });
+    await run();
+    expect(onFire).not.toHaveBeenCalled();
+    await timers.set({ ...timer, owner: LOCAL_OWNER, timerId: "own" });
+    await run();
+    expect(onFire).toHaveBeenCalledExactlyOnceWith({ projectRoot: project, agentId: "digest", refreshArtifact: "overview" });
+  });
+
+  it("refreshes once after downtime, ignores a replay and checks current permissions before firing", async () => {
+    const fixture = await agentsFixture();
+    fixtureList.push(fixture);
+    const { service, project, clock } = fixture;
+    const actor = { source: "console" } as const;
+    const schedule = { cron: "0 9 * * *", timezone: "UTC", refresh_artifact: "overview" };
+    const tools = { stageflow: { groups: ["artifacts.refresh"] } };
+    await service.create(project, agentInput("digest", { schedule, tools }), actor);
+    await service.setEnabled(project, "digest", true, actor);
+    const timers = new MemoryTimerStore();
+    const source = new AgentScheduleSource({
+      owner: LOCAL_OWNER, service, projectRoot: project, timers, intervalMs: 30_000, now: () => clock.now,
+    });
+    const onFire = vi.fn(async () => undefined);
+    let lastTimer: Parameters<typeof source.fire>[0] | undefined;
+    const handlers = {
+      "trigger.reconcile": () => source.reconcile(),
+      "agent.schedule": (timer: Parameters<typeof source.fire>[0]) => {
+        lastTimer = timer;
+        return source.fire(timer);
+      },
+    };
+    const run = () => runDueTimers({ timers, runStore: dummyRunStore, handlers, nowIso: clock.now.toISOString() });
+    await source.start(onFire);
+    await run();
+    clock.advance(3 * 86_400_000);
+    await run();
+    expect(onFire).toHaveBeenCalledExactlyOnceWith({ projectRoot: project, agentId: "digest", refreshArtifact: "overview" });
+    await timers.set(lastTimer!);
+    await run();
+    expect(onFire).toHaveBeenCalledOnce();
+
+    for (const permissions of [{ tools, approvals: { ask_first: ["stageflow.refresh_artifact"] } }, { tools: {} }]) {
+      const current = await service.get(project, "digest");
+      const updated = await service.save(project, "digest", {
+        baseRevision: current.agent.revision, definition: agentInput("digest", { enabled: true, schedule, ...permissions }),
+      }, actor);
+      expect(updated.warnings).toContainEqual(expect.objectContaining({ code: "agent.schedule_refresh_blocked" }));
+      expect(await source.nextFireAt()).toBeNull();
+      clock.advance(86_400_000);
+      await run();
+      expect(onFire).toHaveBeenCalledOnce();
+    }
   });
 
   it("does not hold the driver while a scheduled turn runs, and does not start a second turn on top of it", async () => {
@@ -435,6 +507,32 @@ describe("agent schedules on durable timers", () => {
     await run();
     // Only the next reconcile is left; the agent's timer is gone.
     expect(await timers.nextDueAt()).toBe(new Date(time.now.getTime() + 60_000).toISOString());
+  });
+
+  it("honors a later time even if the old timer fires before the next scan", async () => {
+    const fixture = await agentsFixture();
+    fixtureList.push(fixture);
+    const { service, project, clock } = fixture;
+    const actor = { source: "console" } as const;
+    const definition = (hour: number) => agentInput("digest", { enabled: true, schedule: { cron: `0 ${hour} * * *`, timezone: "UTC" } });
+    await service.create(project, definition(9), actor);
+    const current = await service.setEnabled(project, "digest", true, actor);
+    const timers = new MemoryTimerStore();
+    const source = new AgentScheduleSource({ owner: LOCAL_OWNER, service, projectRoot: project, timers, now: () => clock.now, intervalMs: 86_400_000 });
+    const onFire = vi.fn(async () => undefined);
+    const handlers = { "trigger.reconcile": () => source.reconcile(), "agent.schedule": (timer: Parameters<typeof source.fire>[0]) => source.fire(timer) };
+    const run = () => runDueTimers({ timers, runStore: dummyRunStore, handlers, nowIso: clock.now.toISOString() });
+    await source.start(onFire);
+    await run();
+    await service.save(project, "digest", { baseRevision: current.agent.revision, definition: definition(11) }, actor);
+    expect(await source.nextFireAt()).toBe("2026-10-16T11:00:00.000Z");
+    clock.advance(21 * 3_600_000);
+    await run();
+    expect(onFire).not.toHaveBeenCalled();
+    expect(await timers.nextDueAt()).toBe("2026-10-16T11:00:00.000Z");
+    clock.advance(2 * 3_600_000);
+    await run();
+    expect(onFire).toHaveBeenCalledOnce();
   });
 
   it("an interval of 0 creates no timers", async () => {

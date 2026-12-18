@@ -34,6 +34,11 @@ export function requiresAskFirst(
   return functionToolAsksFirst(definition, tool, projectRoot);
 }
 
+export function canScheduleRefresh(definition: Pick<AgentDefinition, "approvals" | "tools">): boolean {
+  return grantedStageflowTools(definition.tools.stageflow).includes("refresh_artifact") &&
+    !requiresAskFirst(definition, stageflowGrantId("refresh_artifact"));
+}
+
 export function canBindTable(definition: Pick<AgentDefinition, "approvals" | "tools">): boolean {
   return grantedStageflowTools(definition.tools.stageflow).includes("read_table") &&
     !requiresAskFirst(definition, stageflowGrantId("read_table"));

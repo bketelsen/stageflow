@@ -48,6 +48,7 @@ import type { RunManager } from "../runtime/runManager.js";
 import type { RunChangeBus } from "../runtime/runChangeBus.js";
 import type { StageBrowserSupport } from "../browser/browserHost.js";
 import { handleEmailRoutes } from "./emailRoutes.js";
+import { findCatalogRoot, resolveCatalogRoots } from "../config/resolveCatalogRoots.js";
 import { defaultAgentProjectRoot } from "../agents/projectRoot.js";
 import { PublicWebChat } from "../agents/webChat/publicChat.js";
 import type { ModelCatalog } from "../models/catalog.js";
@@ -366,12 +367,18 @@ export async function createOperatorRoutes(deps: OperatorRouteDeps): Promise<Ope
         })
       : undefined;
   if (ownTimers !== undefined && ownTimerDriver !== undefined) ownTimers.poke = () => ownTimerDriver.poke();
+  const scheduleRoot = defaultAgentProjectRoot(cwd);
   const agentScheduleSource =
     agentHost && hostTimers
       ? new AgentScheduleSource({
           owner: deps.hostOwner,
           service: agentHost.service,
-          projectRoot: defaultAgentProjectRoot(cwd),
+          projectRoot: scheduleRoot,
+          additionalProjects: async () => {
+            const roots = await resolveCatalogRoots({ store, owner: deps.hostOwner });
+            const primary = findCatalogRoot(roots, scheduleRoot);
+            return roots.filter((root) => root !== primary && !root.read_only && root.available !== false).map((root) => root.path);
+          },
           intervalMs: agentScheduleTickIntervalMsFromEnv(),
           timers: hostTimers.store,
           poke: () => hostTimers.poke(),
@@ -382,16 +389,14 @@ export async function createOperatorRoutes(deps: OperatorRouteDeps): Promise<Ope
     hostTimers.agentSchedule.fire = (timer) => agentScheduleSource.fire(timer);
   }
   void agentScheduleSource
-    ?.start(async (event) => {
-      await runsGetCall(() =>
-        agentHost!.chat.send({
-          projectRoot: defaultAgentProjectRoot(cwd),
-          agentId: event.agentId,
-          text: event.message,
-          source: "schedule",
-        }),
-      );
-    })
+    ?.start((event) => runWithOwner(deps.hostOwner, async () => {
+      const { projectRoot, agentId } = event;
+      if ("refreshArtifact" in event) {
+        await agentHost!.refreshScheduledArtifact(projectRoot, agentId, event.refreshArtifact);
+        return;
+      }
+      await agentHost!.chat.send({ projectRoot, agentId, text: event.message, source: "schedule" });
+    }))
     .then(() => ownTimerDriver?.start())
     .catch((err: unknown) => {
       console.error(`agent schedule start failed: ${err instanceof Error ? err.message : String(err)}`);

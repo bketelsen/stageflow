@@ -30,6 +30,18 @@ describe("agent definition v2", () => {
     });
   });
 
+  it("round-trips an artifact schedule and keeps chat options out of it", () => {
+    const schedule = { cron: "0 9 * * 0", timezone: "UTC", refresh_artifact: "overview" };
+    const agent = { id: "helper", name: "Helper", instructions: "Help.", schedule };
+    const parsed = parseAgentDefinition(agent);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parseAgentYaml(serializeAgentDefinition(parsed.value))).toMatchObject({ ok: true, value: { schedule } });
+    for (const extra of [{ message: "hello" }, { channel: "prod" }, { revision: 1 }, { refresh_artifact: "agent:other/overview" }, { refresh_artifact: "" }]) {
+      expect(parseAgentDefinition({ ...agent, schedule: { ...schedule, ...extra } }).ok).toBe(false);
+    }
+  });
+
   it("reports field-level issues with dotted paths", () => {
     const parsed = parseAgentDefinition({
       id: "Bad-Id",

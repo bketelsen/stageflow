@@ -1227,7 +1227,7 @@ export function AgentDefinitionForm({
                 )}
               </div>
               {def.schedule ? (
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   <Field label="Cron">
                     <TextBox
                       value={def.schedule.cron}
@@ -1246,17 +1246,43 @@ export function AgentDefinitionForm({
                       onChange={update ? (timezone) => update({ ...def, schedule: { ...def.schedule!, timezone: timezone || undefined } }) : undefined}
                     />
                   </Field>
-                  <Field label="Message">
-                    <TextBox
-                      value={def.schedule.message ?? ""}
-                      placeholder="Scheduled check-in."
-                      ariaLabel="Schedule message"
-                      onChange={update ? (message) => update({ ...def, schedule: { ...def.schedule!, message: message || undefined } }) : undefined}
+                  <Field label="Action">
+                    <SelectField
+                      value={def.schedule.refresh_artifact === undefined ? "chat" : "refresh"}
+                      ariaLabel="Scheduled action"
+                      options={[{ value: "chat", label: "Start a conversation" }, { value: "refresh", label: "Refresh a live artifact" }]}
+                      onChange={update ? (action) => {
+                        const { cron, timezone } = def.schedule!;
+                        update({ ...def, schedule: { cron, timezone, ...(action === "refresh" ? { refresh_artifact: "" } : {}) } });
+                      } : undefined}
                     />
                   </Field>
+                  {def.schedule.refresh_artifact !== undefined ? (
+                    <Field label="Artifact ID">
+                      <TextBox
+                        value={def.schedule.refresh_artifact}
+                        placeholder="overview"
+                        ariaLabel="Scheduled artifact ID"
+                        invalid={at("schedule.refresh_artifact").issues.length > 0}
+                        onChange={update ? (refresh_artifact) => update({ ...def, schedule: { ...def.schedule!, refresh_artifact } }) : undefined}
+                      />
+                      <FieldMessages {...at("schedule.refresh_artifact")} />
+                    </Field>
+                  ) : (
+                    <Field label="Message">
+                      <TextBox
+                        value={def.schedule.message ?? ""}
+                        placeholder="Scheduled check-in."
+                        ariaLabel="Schedule message"
+                        onChange={update ? (message) => update({ ...def, schedule: { ...def.schedule!, message: message || undefined } }) : undefined}
+                      />
+                    </Field>
+                  )}
                 </div>
               ) : null}
-              {def.schedule ? <EntryRevisionNote pin={def.schedule} /> : null}
+              {def.schedule?.refresh_artifact !== undefined ? (
+                <Note>Refresh this agent’s live artifact without a model call. Requires artifacts.refresh without ask-first.</Note>
+              ) : def.schedule ? <EntryRevisionNote pin={def.schedule} /> : null}
             </div>
           </ListGroup>
         </Section>

@@ -105,3 +105,21 @@ Both builds, typecheck and 71 focused tests across seven files passed offline. T
 We activated an existing export twice on an isolated receiving Host. The formatter was attached with `chat: false`. In a new Chromium conversation Qwen used the table tools to record Beta with log 86. The refreshed imported view showed the new finding.
 
 Offline, 416 focused Host tests and 60 console tests passed, alongside typecheck, both builds and the UI size checks. Tests checked that the formatter stays out of chat tools and publishing guidance, invalid programs fail before function creation and local dashboard edits survive unless the operator chooses replacement. The checks and publication are separate requests.
+
+## Scheduled overview
+
+We configured [a local schedule](../../examples/frosty/README.md#refresh-the-overview-on-sundays) for the imported Sunday review in the Host's default project. The trial used a 15-second interval with networking off in Incus. A table edit deferred Beta. With no dashboard open, the next refresh showed the deferral.
+
+We reopened Beta in the table, stopped the Host and let two scheduled times pass. On restart the saved overview showed Beta open. The function invocation count rose from five to six. The single conversation from the earlier Qwen trial remained the only session. Setting refresh to ask-first paused the timer across two more due times. Chromium showed the warning and the correct artifact ID. Removing ask-first let the Host catch up once.
+
+Typecheck, both builds, UI size checks, 357 focused Host tests and 33 console tests passed. An existing pipeline catch-up test is marked skipped. The agent timer tests cover replay, changed grants and timers belonging to another owner or project.
+
+This refreshes a live view. It does not discover issues or create a durable job for each report. The timer advances before work starts, so an interrupted refresh can wait until the next occurrence.
+
+### Registered projects and schedule edits
+
+We installed and enabled two agents named Frosty in separate registered projects on one Host in Incus. With networking off, both refreshed on the same ten-second boundary. Each showed its own row, and neither had a session. Then we changed only the second schedule to a chat turn. Qwen recorded a new Beta finding and published the backlog in that project. The first Frosty continued refreshing its original row and had no conversations.
+
+Existing enabled chat schedules outside the default project now run too. They can use the configured model and tools. In the editor, a missing or static refresh target produces a warning and the operator can still save.
+
+Typecheck, both builds, UI size checks, 382 focused Host tests and 33 console tests passed. Tests included a schedule moved later just before dispatch and matching agent IDs in a newly registered project. Operator setup and recovery of interrupted work remain separate from the multi-project change.

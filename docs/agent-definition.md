@@ -200,8 +200,9 @@ schedule:
 | `schedule.cron` | string | required | A valid cron expression. |
 | `schedule.timezone` | string | Host's local zone | An IANA zone name. |
 | `schedule.message` | string | `Scheduled check-in.` | What the scheduled turn says. |
+| `schedule.refresh_artifact` | string | omitted | The short ID of a live artifact owned by this agent. Omit `message`, `revision` and `channel` for this action. |
 
-See [Schedules](agents.md#schedules) for when it fires.
+A refresh uses the current definition. If the artifact is missing or static, the editor warns you and still lets you save. You can publish it later. Without `artifacts.refresh` or an equivalent individual grant, or if `stageflow.refresh_artifact` requires approval, the schedule pauses with a warning. A table binding still needs `read_table` without ask-first. See [Schedules](agents.md#schedules) for timing and project scope.
 
 ### `limits`
 

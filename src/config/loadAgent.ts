@@ -8,6 +8,7 @@ import { Cron } from "croner";
 import { parse as parseYaml, stringify as stringifyYaml, YAMLParseError } from "yaml";
 import { z } from "zod";
 import { yamlParsePosition } from "./yamlParsePosition.js";
+import { ARTIFACT_ID_PATTERN } from "../artifacts/keys.js";
 import { MEMORY_ID_PATTERN } from "../memory/ids.js";
 
 /**
@@ -180,9 +181,16 @@ const scheduleSchema = z
     cron: nonEmpty.refine(isValidCron, "Invalid cron expression"),
     timezone: nonEmpty.optional(),
     message: nonEmpty.optional(),
+    refresh_artifact: z.string().regex(ARTIFACT_ID_PATTERN, "Use the artifact id without the owner").optional(),
     ...entryRevisionFields,
   })
-  .superRefine(oneEntryRevision);
+  .superRefine(oneEntryRevision)
+  .superRefine((schedule, ctx) => {
+    if (schedule.refresh_artifact !== undefined &&
+        (schedule.message !== undefined || schedule.revision !== undefined || schedule.channel !== undefined)) {
+      ctx.addIssue({ code: "custom", path: ["refresh_artifact"], message: "A refresh uses the current artifact. Omit message, revision and channel." });
+    }
+  });
 
 export const WEB_CHAT_SLUG_PATTERN = /^[a-z0-9]{16,32}$/;
 

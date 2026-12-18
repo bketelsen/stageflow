@@ -123,7 +123,7 @@ async function chat(ctx: Ctx, agentId: string): Promise<void> {
   ctx.res.once("close", () => {
     if (finished) return;
     if (openedId) ctx.host.chat.stop(openedId);
-    else ctx.host.chat.stopOpening(agentId);
+    else ctx.host.chat.stopOpening(ctx.projectRoot, agentId);
   });
   try {
     const detail = await agentCall(() =>

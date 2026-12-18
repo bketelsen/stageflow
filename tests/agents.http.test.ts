@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { scriptedFakeAgent } from "../src/agent/fakeAgent.js";
+import { LOCAL_OWNER } from "../src/owner/ownerScope.js";
 import { createRunStore } from "../src/runstore/createStore.js";
 import { loadControlTokens } from "../src/server/controlToken.js";
 import { startUiServer } from "../src/server/http.js";
@@ -25,11 +26,12 @@ async function startHost(backend: ReturnType<typeof scriptedBackend> = scriptedB
   dirs.push(home, project);
   await mkdir(path.join(project, "agents"));
   bindStageflowHomeForTests(home);
+  const store = createRunStore({ rootDir: home });
   const started = await startUiServer({
     agent: scriptedFakeAgent([]),
     cwd: project,
     rootDir: home,
-    store: createRunStore({ rootDir: home }),
+    store,
     port: 0,
     uiDistDir: path.join(home, "missing-ui"),
     controlTokens: loadControlTokens({ STAGEFLOW_CONTROL_TOKEN: DRIVE }),
@@ -48,7 +50,7 @@ async function startHost(backend: ReturnType<typeof scriptedBackend> = scriptedB
     });
     return { status: response.status, body: (await response.json().catch(() => ({}))) as Record<string, any> };
   };
-  return { base, project, headers, call };
+  return { base, project, headers, call, store };
 }
 
 const definition = (overrides: Record<string, unknown> = {}) => ({
@@ -122,6 +124,28 @@ describe("agents HTTP API", () => {
     const restored = await call("POST", "/api/agents/research_assistant/revisions/1/restore", { baseRevision: 2 });
     expect(restored.body).toMatchObject({ agent: { revision: 3 }, definition: { instructions: "Find sources." } });
     expect((await call("GET", "/api/agents/research_assistant/revisions/9")).status).toBe(404);
+  });
+
+  it("starts scheduled chats in newly registered projects without confusing matching agent IDs", async () => {
+    vi.stubEnv("STAGEFLOW_AGENT_SCHEDULE_TICK_INTERVAL_MS", "100");
+    const started = await startHost().finally(() => vi.unstubAllEnvs());
+    const second = await mkdtemp(path.join(tmpdir(), "sf-agents-second-"));
+    dirs.push(second);
+    await started.store.ensureProject(LOCAL_OWNER, second);
+    const query = "?project_root=" + encodeURIComponent(second);
+    const targets = [["", "Primary check"], [query, "Second check"]] as const;
+    for (const [scope, message] of targets) {
+      const agent = definition({ schedule: { cron: "* * * * * *", message } });
+      expect((await started.call("POST", "/api/agents" + scope, { definition: agent })).status).toBe(201);
+      expect((await started.call("POST", "/api/agents/research_assistant/enable" + scope)).status).toBe(200);
+    }
+    await vi.waitFor(async () => {
+      for (const [scope, title] of targets) {
+        const { body } = await started.call("GET", "/api/agents/research_assistant/sessions" + scope);
+        expect(body.sessions.length).toBeGreaterThan(0);
+        for (const session of body.sessions) expect(session).toMatchObject({ title, source: "schedule" });
+      }
+    }, { timeout: 10_000, interval: 200 });
   });
 
   it("streams a chat turn, then serves the session and its list", async () => {
