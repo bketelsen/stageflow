@@ -45,7 +45,7 @@ export type AgentDefinition = {
   observability: { capture: CaptureMode; otlp: boolean };
   channel?: { connection_id: string; allow_from: string[] } & EntryRevisionPin;
   memories?: string[];
-  schedule?: { cron: string; timezone?: string; message?: string } & EntryRevisionPin;
+  schedule?: { cron: string; timezone?: string; message?: string; refresh_artifact?: string } & EntryRevisionPin;
   web_chat: WebChatConfig;
   limits: {
     session_minutes: number;

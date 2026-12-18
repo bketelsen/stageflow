@@ -121,7 +121,7 @@ function SummaryAside({ detail }: { detail: AgentDetail }) {
         <p className="mt-2 leading-[1.6]">
           Console, CLI and MCP{definition?.channel ? ` · ${definition.channel.connection_id}` : ""}
         </p>
-        {definition?.schedule ? <p className={`${MONO} mt-1`}>Schedule {definition.schedule.cron}</p> : null}
+        {definition?.schedule ? <p className={`${MONO} mt-1`}>Schedule {definition.schedule.cron}{definition.schedule.refresh_artifact ? ` · Refresh ${definition.schedule.refresh_artifact}` : ""}</p> : null}
       </details>
     </aside>
   );

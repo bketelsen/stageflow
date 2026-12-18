@@ -2,7 +2,7 @@ import { Cron } from "croner";
 import { Clock, Effect } from "effect";
 import type { AgentSchedule } from "../config/loadAgent.js";
 import { runEffect } from "../effect/runEffect.js";
-import type { OwnerScope } from "../owner/ownerScope.js";
+import { sameOwner, type OwnerScope } from "../owner/ownerScope.js";
 import type { RunStoreService } from "../runstore/runStoreEffect.js";
 import type { TimerRecord, TimerStore } from "../timers/timerStore.js";
 import { TimerStoreService } from "../timers/timerStoreEffect.js";
@@ -28,10 +28,15 @@ function computeNextRunAt(schedule: AgentSchedule, from: Date): Date | null {
   return job.nextRun(from);
 }
 
-export type AgentScheduleFireEvent = {
-  agentId: string;
-  message: string;
-};
+export type AgentScheduleFireEvent =
+  | { agentId: string; message: string }
+  | { agentId: string; refreshArtifact: string };
+
+function scheduleEvent({ agentId, schedule }: { agentId: string; schedule: AgentSchedule }): AgentScheduleFireEvent {
+  return schedule.refresh_artifact !== undefined
+    ? { agentId, refreshArtifact: schedule.refresh_artifact }
+    : { agentId, message: schedule.message ?? "Scheduled check-in." };
+}
 
 type AgentSchedulePayload = { projectRoot: string; agentId: string };
 
@@ -75,7 +80,7 @@ export class AgentScheduleSource {
   private onFire: ((event: AgentScheduleFireEvent) => Promise<void>) | undefined;
   /** Timer ids this process has set, so an agent whose schedule went away gets cancelled. */
   private readonly known = new Set<string>();
-  /** Agents with a scheduled turn still in flight. */
+  /** Agents with a scheduled action still in flight. */
   private readonly running = new Set<string>();
 
   constructor(options: AgentScheduleSourceOptions) {
@@ -194,7 +199,7 @@ export class AgentScheduleSource {
 
   /**
    * `agent.schedule` handler: re-arm for the next occurrence (from now), run the
-   * scheduled turn, and store the next run. An agent whose schedule went away, or
+   * scheduled action, and store the next run. An agent whose schedule went away, or
    * a stopped source, is not re-armed. A host that was down past a due time fires
    * once, not once per missed occurrence.
    */
@@ -203,7 +208,8 @@ export class AgentScheduleSource {
     return Effect.gen(function* () {
       const onFire = source.onFire;
       if (onFire === undefined || source.intervalMs <= 0) return;
-      const { agentId } = timer.payload as AgentSchedulePayload;
+      const { agentId, projectRoot } = timer.payload as AgentSchedulePayload;
+      if (projectRoot !== source.projectRoot || !sameOwner(timer.owner, source.owner)) return;
       const candidates = yield* Effect.tryPromise(() => source.service.scheduledAgents(source.projectRoot)).pipe(
         Effect.catch(() => Effect.succeed([])),
       );
@@ -214,6 +220,12 @@ export class AgentScheduleSource {
       }
       const timers = yield* TimerStoreService;
       const now = yield* source.nowEffect;
+      const stored = yield* Effect.promise(() => source.service.schedules.nextRun(projectRoot, agentId));
+      if (stored && Date.parse(stored) > now.getTime()) {
+        // A replay of a timer whose occurrence was already advanced.
+        yield* timers.set(source.agentTimer(agentId, new Date(stored)));
+        return;
+      }
       let following: Date | null = null;
       try {
         following = computeNextRunAt(candidate.schedule, now);
@@ -233,10 +245,10 @@ export class AgentScheduleSource {
       }
       source.running.add(agentId);
       void Promise.resolve()
-        .then(() => onFire({ agentId, message: candidate.schedule.message ?? "Scheduled check-in." }))
+        .then(() => onFire(scheduleEvent(candidate)))
         .catch((err: unknown) => {
           source.logError(
-            `scheduled turn failed for agent "${agentId}": ${err instanceof Error ? err.message : String(err)}`,
+            `scheduled ${candidate.schedule.refresh_artifact ? "refresh" : "turn"} failed for agent "${agentId}": ${err instanceof Error ? err.message : String(err)}`,
           );
         })
         .finally(() => {
@@ -298,13 +310,10 @@ export class AgentScheduleSource {
         continue;
       }
       try {
-        await onFire({
-          agentId: candidate.agentId,
-          message: candidate.schedule.message ?? "Scheduled check-in.",
-        });
+        await onFire(scheduleEvent(candidate));
       } catch (err) {
         this.logError(
-          `scheduled turn failed for agent "${candidate.agentId}": ${err instanceof Error ? err.message : String(err)}`,
+          `scheduled ${candidate.schedule.refresh_artifact ? "refresh" : "turn"} failed for agent "${candidate.agentId}": ${err instanceof Error ? err.message : String(err)}`,
         );
       } finally {
         if (following) await this.service.schedules.setNextRun(this.projectRoot, candidate.agentId, following.toISOString());

@@ -383,6 +383,10 @@ export async function createOperatorRoutes(deps: OperatorRouteDeps): Promise<Ope
   }
   void agentScheduleSource
     ?.start(async (event) => {
+      if ("refreshArtifact" in event) {
+        await runWithOwner(deps.hostOwner, () => agentHost!.refreshScheduledArtifact(event.agentId, event.refreshArtifact));
+        return;
+      }
       await runsGetCall(() =>
         agentHost!.chat.send({
           projectRoot: defaultAgentProjectRoot(cwd),

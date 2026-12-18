@@ -84,8 +84,12 @@ const SECTIONS: Array<{ label: string; keys: Array<keyof AgentDefinition>; descr
   {
     label: "Channels",
     keys: ["channel", "schedule"],
-    describe: (d) =>
-      list([...(d.channel ? [`${d.channel.connection_id} (${d.channel.allow_from.length === 0 ? "nobody allowed" : d.channel.allow_from.join(", ")})`] : []), ...(d.schedule ? [`schedule ${d.schedule.cron}`] : [])], "console only"),
+    describe: ({ channel, schedule }) => {
+      const entries: string[] = [];
+      if (channel) entries.push(`${channel.connection_id} (${channel.allow_from.length === 0 ? "nobody allowed" : channel.allow_from.join(", ")})`);
+      if (schedule) entries.push(schedule.refresh_artifact ? `refresh ${schedule.refresh_artifact} ${schedule.cron}` : `schedule ${schedule.cron}`);
+      return list(entries, "console only");
+    },
   },
   {
     label: "Limits",

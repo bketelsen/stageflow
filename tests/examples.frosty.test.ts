@@ -186,6 +186,37 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
   }
 }, 30_000);
 
+it("refreshes Frosty's overview on schedule without starting a conversation", async () => {
+  vi.stubEnv("STAGEFLOW_AGENT_SCHEDULE_TICK_INTERVAL_MS", "100");
+  const { host, source, sample, share, agent, table, close } = await setup();
+  try {
+    await share("sample", sample);
+    await share("install", sample, source, "local/test");
+    await share("overview", source);
+    await table(source, "write_table", { rows: [{ key: "weekly", set: { status: "open" } }] });
+    const current = await agent(source);
+    const definition = parse(current.yaml);
+    expect(definition.schedule).toBeUndefined();
+    definition.tools.stageflow.groups.push("artifacts.refresh");
+    definition.schedule = { cron: "* * * * * *", refresh_artifact: "overview" };
+    const saved = await fetch(host.url + "/api/agents/frosty/save", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ definition, baseRevision: current.agent.revision }),
+    });
+    expect(saved.ok, await saved.text()).toBe(true);
+    const enabled = await mcpCall(host.url, "set_agent_enabled", { id: "frosty", enabled: true });
+    expect(enabled.isError).toBe(false);
+    await vi.waitFor(async () => {
+      const data = await fetch(host.url + "/api/artifacts/agent:frosty/overview/data?project_root=" + encodeURIComponent(source));
+      expect(await data.json()).toMatchObject({ snapshots: [{ value: { open: 1, rows: [{ key: "weekly" }] } }] });
+    }, { timeout: 10_000, interval: 200 });
+    const sessions = await fetch(host.url + "/api/agents/frosty/sessions");
+    expect(await sessions.json()).toMatchObject({ sessions: [], stats: { total: 0 } });
+  } finally {
+    await close();
+  }
+}, 30_000);
+
 it("shares the edited overview without running it on install or copying snapshots", async () => {
   const { host, source, target, bundle, sample, share, agent, table, close } = await setup();
   try {

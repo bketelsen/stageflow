@@ -102,3 +102,16 @@ This example shares a single read-only binding from `findings` to `frosty_overvi
 Ordinary agent function attachments expose a description and results to the chat model. Both overview commands set `chat: false` so the formatter stays out of Frosty's chat tools and publishing guidance. Existing sessions keep their pinned settings. Start a new conversation after upgrading an older installation.
 
 Both commands stop if the local dashboard differs. To replace it deliberately, add `--replace` to the command. This leaves a conflicting function alone. The client checks the current view and publishes in separate requests. Avoid concurrent edits during activation. If a later step fails, check the function and attachment before retrying.
+
+## Refresh the overview on Sundays
+
+Use an enabled Frosty with the overview active in the Host's default agent project. In **Edit agent**, grant **artifacts.refresh** and leave refresh and table reads off the ask-first list. Under **Schedule**, select **Refresh a live artifact**, enter `overview` and choose the time. For 9 am Sunday in UTC the schedule in Frosty's agent file looks like this.
+
+```yaml
+schedule:
+  cron: "0 9 * * 0"
+  timezone: UTC
+  refresh_artifact: overview
+```
+
+Frosty gets one schedule. This replaces any scheduled chat. The timer formats the current findings even with the dashboard closed. It does not scan repositories, send a message or use the chat model. Check the last refresh time on the overview. To pause, remove the schedule or disable Frosty. Sharing the folder leaves the schedule and the extra permission behind.

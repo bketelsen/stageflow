@@ -42,7 +42,7 @@ import { consumerChannelIssues, publicChatVisitorNote, publicToolsIdentityIssues
 import { agentMemoryIssues } from "../memory/agentIssues.js";
 import { diffLines, type DiffLine } from "./lineDiff.js";
 import { exportTurnsToOtlp } from "./otlpExport.js";
-import { canApprove, effectiveAskFirst, isToolGranted, requiresAskFirst } from "./policy.js";
+import { canApprove, canScheduleRefresh, effectiveAskFirst, isToolGranted, requiresAskFirst } from "./policy.js";
 import {
   agentProjectKey,
   type AgentApproval,
@@ -99,7 +99,7 @@ export type AgentSummary = {
   askFirst: string[];
   /** Connection the agent answers on, if any. */
   channelConnection: string | null;
-  /** Cron expression when the agent starts sessions on a schedule. */
+  /** Cron expression for scheduled turns or artifact refreshes. */
   scheduleCron: string | null;
   subAgents: string[];
   capture: AgentDefinition["observability"]["capture"] | null;
@@ -642,6 +642,13 @@ export class AgentService {
 
   private async warningsFor(projectRoot: string, definition: AgentDefinition): Promise<AgentIssue[]> {
     const warnings: AgentIssue[] = [...stageflowDefinitionValidation(definition).warnings, ...(await this.publicWebChatIssues(projectRoot, definition))];
+    if (definition.schedule?.refresh_artifact && !canScheduleRefresh(definition)) {
+      warnings.push({
+        path: "schedule.refresh_artifact",
+        code: "agent.schedule_refresh_blocked",
+        message: "Scheduled refresh is paused. It needs artifacts.refresh without ask-first.",
+      });
+    }
     if (definition.web_chat.enabled && !definition.web_chat.slug) {
       warnings.push({ path: "web_chat.slug", code: "agent.web_chat_slug_missing", message: "Web chat has no link yet; save the agent in the console to generate one" });
     }
@@ -1831,7 +1838,9 @@ export class AgentService {
       for (const row of await this.store.listDefinitions(this.owner(), projectKey)) {
         if (row.archived || row.currentRevision === 0) continue;
         const definition = (await this.store.getRevision(this.owner(), projectKey, row.agentId, row.currentRevision))?.definition;
-        if (definition?.enabled && definition.schedule) rows.push({ agentId: row.agentId, schedule: definition.schedule });
+        if (!definition?.enabled || !definition.schedule) continue;
+        if (definition.schedule.refresh_artifact && !canScheduleRefresh(definition)) continue;
+        rows.push({ agentId: row.agentId, schedule: definition.schedule });
       }
       return rows;
     });
