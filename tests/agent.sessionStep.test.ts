@@ -93,6 +93,25 @@ function assistantUsageSum(messages: readonly unknown[]): { input: number; outpu
 }
 
 describe("runSessionStep", () => {
+  it("uses non-strict Anthropic tools for stages without changing the model catalog", async () => {
+    const { base } = await scripted();
+    const opened = await openSessionStep(base({
+      modelRef: "anthropic/claude-sonnet-5-5",
+      onModelRuntime: (runtime) => runtime.setRuntimeApiKey("anthropic", "test"),
+    }));
+    if (!opened.ok) throw new Error(opened.failure.message);
+    const { step } = opened;
+    try {
+      const catalog = step.modelRuntime.getModel("anthropic", "claude-sonnet-5-5");
+      expect(catalog?.compat).toMatchObject({ supportsStrictTools: true });
+      expect(step.session.model?.compat).toMatchObject({ supportsStrictTools: false, supportsTemperature: false });
+      await step.selectModel(`${PROVIDER}/${MODEL}`);
+      expect(step.session.model?.compat).toEqual(step.modelRuntime.getModel(PROVIDER, MODEL)?.compat);
+    } finally {
+      await step.shutdown();
+    }
+  });
+
   it("opens the model only through ModelAccess with the caller's owner and purpose", async () => {
     const { faux, opened, base } = await scripted();
     faux.setResponses([fauxAssistantMessage("done")]);

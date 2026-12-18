@@ -49,7 +49,7 @@ function workingStateParameters() {
       key: Type.Optional(
         Type.String({ maxLength: WORKING_STATE_MAX_KEY, description: "Required for set and delete." }),
       ),
-      kind: Type.Optional({ ...workingStateKindSchema(), description: "Required for set." }),
+      kind: Type.Optional(Type.With(workingStateKindSchema(), { description: "Required for set." })),
       value: Type.Optional(
         Type.String({ maxLength: WORKING_STATE_MAX_VALUE, description: "Required for set." }),
       ),
