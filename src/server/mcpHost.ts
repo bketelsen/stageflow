@@ -132,6 +132,7 @@ async function launchMcpServer(
           getShutdown: () => shutdown,
           ...(boot.agentHost ? { agentHost: boot.agentHost } : {}),
           ...(boot.timers ? { timers: boot.timers } : {}),
+          tables: boot.tables,
           ...(boot.functionService ? { functionService: boot.functionService } : {}),
           ...(boot.functionInvoker ? { functionInvoker: boot.functionInvoker } : {}),
           artifacts: boot.artifacts,

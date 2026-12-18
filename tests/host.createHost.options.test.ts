@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { scriptedFakeAgent } from "../src/agent/fakeAgent.js";
 import { ARTIFACT_BLOBS_CONFLICT, artifactBlobStore, claimArtifactBlobStore } from "../src/artifacts/store.js";
 import { MemoryBlobStore } from "../src/blobs/memoryBlobStore.js";
@@ -15,6 +15,8 @@ import { MemoryRunStore } from "../src/runstore/memoryRunStore.js";
 import type { RunMeta } from "../src/runstore/port.js";
 import { loadControlTokens } from "../src/server/controlToken.js";
 import { startUiServer } from "../src/server/http.js";
+import { MemoryTableStore } from "../src/kernel/index.js";
+import { mcpCall } from "./helpers/mcpCall.js";
 import { MemoryTimerStore } from "../src/timers/memoryTimerStore.js";
 import { okEnvelope } from "./helpers/envelopes.js";
 import { FIXTURES_ROOT, SAMPLE_TASK, SINGLE_PIPELINE } from "./helpers/fixturePaths.js";
@@ -112,6 +114,19 @@ describe("createHost injected services", () => {
     expect((await fetch(`${host.url}/api/models`)).status).toBe(200);
     await poll(() => opened.length > 0, "catalog opens a model runtime");
     expect(opened[0]?.purpose).toBe("catalog");
+  });
+
+  it("uses the injected project table store for MCP calls", async () => {
+    vi.stubEnv("STAGEFLOW_MCP_STATELESS", "1");
+    try {
+      const tables = new MemoryTableStore();
+      const host = await start({ stores: { tables } });
+      const result = await mcpCall(host.url, "write_table", { table: "jobs", columns: { done: "boolean" } });
+      expect(result.isError, JSON.stringify(result.raw)).toBe(false);
+      expect(await tables.read(LOCAL_OWNER, FIXTURES_ROOT, {})).toEqual({ tables: ["jobs"] });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("drives timers from the injected TimerStore", async () => {

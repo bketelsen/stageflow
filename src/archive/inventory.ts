@@ -47,6 +47,7 @@ export const ARCHIVE_RULES: readonly ArchiveRule[] = [
   { path: "agent/", kind: "secret", reason: "other Host agent files may hold keys, so they follow the secret rule" },
   { path: "secrets/", kind: "secret", reason: "other secret files" },
   { path: "a2a-artifacts/", kind: "copy", reason: "A2A artifact bytes", optIn: "a2a-artifacts" },
+  { path: "tables/", kind: "never", reason: "pilot project tables have no archive or restore support yet" },
   { path: "eval-engine/", kind: "never", reason: "re-installable" },
   { path: "eval-runs/", kind: "never", reason: "work directory of an eval run" },
   { path: "repos/", kind: "never", reason: "re-clonable cache" },

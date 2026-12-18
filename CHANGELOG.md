@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Project Tables pilot. Agents and MCP clients can use `write_table` to patch keyed records and `read_table` to page through names and matching rows. Local data survives a Host restart. Use replaceable data while backup and restore support is pending. See [Table tools](docs/mcp.md#table-tools).
+- Hosts can pass `stores.tables` to `createHost`. The kernel exports `TableStore`, its types and `MemoryTableStore`. The conformance package exports `defineTableStoreConformance`. Existing store implementations need no changes.
+
 ## [0.73.39] - 2026-12-15
 
 ### Added

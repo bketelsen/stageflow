@@ -32,6 +32,7 @@ await host.close();
 | `stores.run` | `RunStore`: runs, stages and attempts | SQLite at `$STAGEFLOW_HOME/state.db` |
 | `stores.runEvents` | `RunEventStore`: the next engine's event log (`SF_ENGINE=next`) | The run store's own log. Only the SQLite store keeps one |
 | `stores.revisions` | `RevisionStore`: pipeline and agent revisions that runs pin, and channels | The run store's `revisions` |
+| `stores.tables` | `TableStore` for [project tables](mcp.md#table-tools) | SQLite under `$STAGEFLOW_HOME/tables/` for a local SQLite Host. In memory when you supply `stores.run` or use a memory Host. Inject a durable table store to keep those rows across restarts. |
 | `stores.timers` | `TimerStore`: schedule triggers, GitHub polls, agent schedules | SQLite, or in memory when `stores.run` is given |
 | `stores.inboundEvents` | `InboundEventStore`: webhook and agent delivery dedupe | SQLite, or in memory when `stores.run` is given |
 | `blobs` | `BlobStore` that holds artifact content | Files under `$STAGEFLOW_HOME/artifacts` |

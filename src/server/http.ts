@@ -139,6 +139,7 @@ export type UiServerOptions = {
   /** Host stores and model access an embedder supplies; see `StageflowHostOptions`. */
   runEvents?: StageflowHostOptions["runEvents"];
   revisions?: StageflowHostOptions["revisions"];
+  tableStore?: StageflowHostOptions["tableStore"];
   timerStore?: StageflowHostOptions["timerStore"];
   inboundEvents?: StageflowHostOptions["inboundEvents"];
   modelAccess?: StageflowHostOptions["modelAccess"];
@@ -269,6 +270,7 @@ export type OperatorRouteDeps = {
    * source runs its own in-memory timers and driver.
    */
   timers?: HostTimers;
+  tables?: import("../tables/storePort.js").TableStore;
   /** Shared with MCP when set by bootstrap. */
   functionService?: import("../functions/service.js").FunctionService;
   /** Shared with MCP when set by bootstrap. */
@@ -424,6 +426,7 @@ export async function createOperatorRoutes(deps: OperatorRouteDeps): Promise<Ope
               agentConversationBackend: agentHost.backend,
             }
           : {}),
+        tables: deps.tables,
         ...(deps.functionService ? { functionService: deps.functionService } : {}),
         ...(deps.functionInvoker ? { functionInvoker: deps.functionInvoker } : {}),
       },
@@ -921,6 +924,7 @@ async function launchUiServer(
             : {}),
           ...(boot.agentHost ? { agentHost: boot.agentHost } : {}),
           ...(boot.timers ? { timers: boot.timers } : {}),
+          tables: boot.tables,
           ...(boot.functionService ? { functionService: boot.functionService } : {}),
           ...(boot.functionInvoker ? { functionInvoker: boot.functionInvoker } : {}),
           artifacts: boot.artifacts,

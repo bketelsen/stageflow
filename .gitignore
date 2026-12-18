@@ -49,6 +49,10 @@ examples/evals/guide-depth.dataset.jsonl
 # Public docs (planning subtrees above stay ignored)
 !docs/
 docs/*
+!docs/agents/
+docs/agents/*
+!docs/agents/*.md
+!docs/agents/*.pdf
 !docs/_config.yml
 !docs/*.md
 !docs/*.html

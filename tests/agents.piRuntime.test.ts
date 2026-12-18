@@ -122,13 +122,40 @@ describe("Pi agent runtime", () => {
     const tool = (name: string) => ({ name, grantId: `stageflow.${name}`, group: "runs.read", risk: "read", description: name, parameters: { type: "object", properties: {} }, run }) as never;
     const { open, opened } = fakeOpen(async (emit) => emit(assistantEnd));
     const runtime = createPiAgentRuntime({
-  owner: LOCAL_OWNER, cwd: "/p", agentDir: "/a", openSession: open, toolkit: () => [tool("get_run"), tool("cancel_run"), tool("wait_run")] });
+  owner: LOCAL_OWNER, cwd: "/p", agentDir: "/a", openSession: open, toolkit: () => [tool("get_run"), tool("cancel_run"), tool("wait_run"), tool("read_table"), tool("write_table")] });
     await runtime.complete({
       sessionId: "s1", projectRoot: "/p", signal: new AbortController().signal, onDelta: () => undefined, hooks: hooks(),
-      definition: definition({ tools: { stageflow: { groups: [], tools: ["get_run"] } } }),
+      definition: definition({ tools: { stageflow: { groups: [], tools: ["get_run", "read_table"] } } }),
       messages: [{ role: "user", text: "go" }],
     });
-    expect(opened[0]!.stageflowTools?.map((t) => t.name)).toEqual(["get_run"]);
+    expect(opened[0]!.stageflowTools?.map((t) => t.name)).toEqual(["get_run", "read_table"]);
+  });
+
+  it("pins both table tools to the session project", async () => {
+    const run = vi.fn(async () => ({ ok: true, text: "ok" }));
+    const { open, opened } = fakeOpen(async (emit) => emit(assistantEnd));
+    const runtime = createPiAgentRuntime({
+      owner: LOCAL_OWNER, cwd: "/host", agentDir: "/a", openSession: open,
+      toolkit: () => ["read_table", "write_table"].map((name) => ({
+        name, grantId: `stageflow.${name}`, groups: ["tables"], toolset: "tables", risk: name === "read_table" ? "read" : "write",
+        description: name, parameters: {}, run,
+      })),
+    });
+    const signal = new AbortController().signal;
+    await runtime.complete({
+      sessionId: "s1", projectRoot: "/project", signal, onDelta: () => undefined, hooks: hooks(),
+      definition: definition({ tools: { stageflow: { groups: ["tables"] } } }),
+      messages: [{ role: "user", text: "go" }],
+    });
+    const tools = opened[0]!.stageflowTools!;
+    expect(tools).toHaveLength(2);
+    for (const tool of tools) {
+      expect((await tool.run({ project_root: "/other" }, { signal })).ok).toBe(false);
+      await tool.run({ table: "items" }, { signal });
+      expect(run).toHaveBeenLastCalledWith({ table: "items", project_root: "/project" }, { signal });
+    }
+    expect(run).toHaveBeenCalledTimes(2);
+    await runtime.dispose?.();
   });
 
   it("fails a turn when the model goes quiet, but not while waiting on an approval", async () => {

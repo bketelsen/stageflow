@@ -49,7 +49,7 @@ function plant(home: string): void {
     "agent/models.json",
   ]) put(home, file, `${file} ${CANARY}`);
   for (const file of [
-    "eval-engine/x/package.json", "eval-runs/e1/out.json", "repos/h/o/r.git/HEAD", "worktrees/r1/file", "cache/jiti/a", "tmp/t", "backups/old.tar.gz", "restore-pending/m",
+    "tables/example.db", "eval-engine/x/package.json", "eval-runs/e1/out.json", "repos/h/o/r.git/HEAD", "worktrees/r1/file", "cache/jiti/a", "tmp/t", "backups/old.tar.gz", "restore-pending/m",
     "workshop/autosave/a.json", "host.lock", "host-id", "service.log", "agent/mcp-cache.json", "unknown-new-thing/file",
   ]) put(home, file);
   writeFileSync(path.join(home, "host-id"), "home-abc123\n");
@@ -88,7 +88,7 @@ describe("buildArchive", () => {
       ".stageflow/channel-sends.json", "identity/settings.json", "identity/consumer-identity.db", "manifest.json"]) {
       expect(names, keep).toContain(keep);
     }
-    for (const gone of ["eval-engine", "eval-runs", "repos", "worktrees", "cache", "tmp", "backups", "restore-pending", "workshop/autosave", "host.lock", "host-id", "service.log", "agent/mcp-cache.json", "unknown-new-thing"]) {
+    for (const gone of ["tables", "eval-engine", "eval-runs", "repos", "worktrees", "cache", "tmp", "backups", "restore-pending", "workshop/autosave", "host.lock", "host-id", "service.log", "agent/mcp-cache.json", "unknown-new-thing"]) {
       expect(names.some((name) => name === gone || name.startsWith(`${gone}/`)), gone).toBe(false);
     }
     for (const secret of ["agent/auth.json", "channel-secrets.json", "identity-secrets.json", "secrets/mcp-secrets.json", "secrets/mcp-oauth.key", "agent/mcp-oauth-encrypted", "agent/models.json"]) {
@@ -101,6 +101,7 @@ describe("buildArchive", () => {
     const leftOut = new Map(manifest.left_out.map((item) => [item.path, item.reason]));
     for (const secret of ["agent/", "secrets/", "channel-secrets.json", "identity-secrets.json"]) expect(leftOut.get(secret), secret).toMatch(/secrets are included only on request/);
     expect(leftOut.get("unknown-new-thing/")).toBe("not in the archive inventory");
+    expect(leftOut.get("tables/")).toMatch(/pilot project tables/);
     expect(leftOut.has("eval-engine/")).toBe(true);
     expect(statSync(result.path).mode & 0o777).toBe(0o600);
   });

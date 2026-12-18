@@ -1,6 +1,6 @@
 /**
  * Stageflow tools an anonymous visitor on a public chat link never gets, even with `web_chat.public_tools`: they run code
- * or processes on the owner's machine, change the Host's setup or secrets, or reach other agents and other people's
+ * or processes on the owner's machine, access project tables, change Host settings or secrets, or reach other agents and their
  * conversations. They keep working in the console and on signed-in (`access: authenticated`) links.
  * Pure data so the console can show the same list.
  */
@@ -33,6 +33,9 @@ export const PUBLIC_IDENTITY_ONLY_STAGEFLOW_TOOLS: ReadonlySet<string> = new Set
   "delete_runs",
   "cancel_run",
   "abandon_stage",
+  // Read or change private project data.
+  "read_table",
+  "write_table",
   // Reach other agents or other people's conversations.
   "agent_chat",
   "stop_agent_session",

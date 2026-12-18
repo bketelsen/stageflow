@@ -33,6 +33,7 @@ export type McpToolDeps = {
   projectRoot?: string;
   providerBoot?: BootProviderResult;
   agentService?: AgentService;
+  tables?: import("../tables/storePort.js").TableStore;
   functionService?: FunctionService;
   functionInvoker?: FunctionInvoker;
   agentChat?: AgentChatController;

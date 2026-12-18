@@ -66,6 +66,8 @@ describe("tool classification", () => {
     expect(classifyTool(definition, "read")).toEqual({ class: "read", readOnly: true });
     expect(classifyTool(definition, "write")).toEqual({ class: "write", readOnly: false });
     expect(classifyTool(definition, "bash")).toEqual({ class: "shell", readOnly: false });
+    expect(classifyTool(definition, "stageflow.read_table")).toEqual({ class: "read", readOnly: true });
+    expect(classifyTool(definition, "stageflow.write_table")).toEqual({ class: "write", readOnly: false });
     expect(classifyTool(definition, "stageflow.get_agent")).toEqual({ class: "read", readOnly: true });
     expect(classifyTool(definition, "stageflow.save_agent")).toMatchObject({ class: "write", readOnly: false });
     expect(classifyTool(definition, "stageflow.archive_agent")).toEqual({ class: "destructive", readOnly: false });

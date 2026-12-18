@@ -49,6 +49,7 @@ describe("toolkit registry", () => {
         ...toolsInToolset("functions"),
         ...toolsInToolset("triggers"),
         ...toolsInToolset("connections"),
+        ...toolsInToolset("tables"),
         ...toolsInToolset("memories"),
         ...toolsInToolset("artifacts"),
       ].sort(),

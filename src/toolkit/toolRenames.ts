@@ -110,6 +110,8 @@ export const TOOL_RENAMES: Readonly<Record<string, ToolRenameEntry>> = {
   test_connection: row("test_connection"),
   remove_connection: row("remove_connection"),
   list_memories: row("get_memory", { list: true }),
+  read_table: row("read_table"),
+  write_table: row("write_table"),
   get_memory: row("get_memory"),
   create_memory: row("save_memory", { mode: "create" }),
   write_memory: row("save_memory", { mode: "update" }),

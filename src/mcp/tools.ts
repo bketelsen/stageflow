@@ -15,6 +15,7 @@ import { DEFAULT_TIMEOUT_MS, waitRun } from "../runread/waitRun.js";
 
 import { registerAgentTools } from "./agentTools.js";
 import { registerArtifactTools } from "./artifactTools.js";
+import { registerTableTools } from "./tableTools.js";
 import { registerFunctionTools } from "./functionTools.js";
 import { registerCatalogWriteTools } from "./catalogWriteTools.js";
 import { registerConnectionTools } from "./connectionTools.js";
@@ -73,6 +74,7 @@ export function registerMcpTools(
   registerConnectionTools(server, deps);
   registerMemoryHostTools(server, deps);
   registerAgentTools(server, deps);
+  registerTableTools(server, deps);
   registerFunctionTools(server, deps);
   registerArtifactTools(server, deps);
 
