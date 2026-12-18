@@ -124,7 +124,7 @@ Facts that belong to other stores come in as inputs; an artifact store never rea
 
 ## Agent schedules
 
-An agent's saved due time belongs to its scheduled action. In `AgentStorePort.appendRevision`, compare the previous and new `schedule.refresh_artifact`. If they differ, clear the due time for that owner, project and agent in the same transaction. This includes switching between chat and refresh, changing the report ID and removing a report schedule. Keep the time across ordinary edits so an interrupted refresh can resume. `defineAgentStoreConformance` covers both cases.
+An agent's saved due time belongs to its scheduled action. In `AgentStorePort.appendRevision`, compare the previous and new `schedule.refresh_artifact`. If they differ, clear the due time for that owner, project and agent in the same transaction. This includes switching between chat and refresh, changing the report ID and removing a report schedule. Also clear the time when `updateDefinitionState` archives an agent. Keep the time across ordinary edits so an interrupted refresh can resume. `defineAgentStoreConformance` covers both cases.
 
 ## Run a suite
 

@@ -443,7 +443,7 @@ describe("agent schedules on durable timers", () => {
     }
   });
 
-  it("recovers an interrupted refresh once, without overlapping or retrying a reported failure", async () => {
+  it("recovers an interrupted refresh and spaces two retries for the same occurrence", async () => {
     const fixture = await agentsFixture();
     fixtureList.push(fixture);
     const { service, project, clock } = fixture;
@@ -484,15 +484,58 @@ describe("agent schedules on durable timers", () => {
     await source.start(retry);
     await run();
     await run();
+    expect(retry).toHaveBeenCalledExactlyOnceWith(job);
+    for (const attempt of [1, 2]) {
+      await vi.waitFor(async () => expect(await source.nextFireAt()).toBe(new Date(clock.now.getTime() + 120_000).toISOString()));
+      clock.advance(119_000);
+      await run();
+      expect(retry).toHaveBeenCalledTimes(attempt);
+      clock.advance(1000);
+      await run();
+      expect(retry).toHaveBeenLastCalledWith(job);
+    }
     await vi.waitFor(async () => expect(await service.schedules.nextRun(project, "digest")).toBe("2026-10-17T09:00:00.000Z"));
     expect(logError).toHaveBeenCalledWith(expect.stringContaining("binding failed"));
-    expect(retry).toHaveBeenCalledExactlyOnceWith(job);
+    expect(retry).toHaveBeenCalledTimes(3);
     await source.stop();
     source = boot();
     await source.start(retry);
     await run();
     await run();
-    expect(retry).toHaveBeenCalledOnce();
+    expect(retry).toHaveBeenCalledTimes(3);
+  });
+
+  it("uses the edited time immediately when an in-flight refresh fails", async () => {
+    const fixture = await agentsFixture();
+    fixtureList.push(fixture);
+    const { service, project, clock } = fixture;
+    const actor = { source: "console" } as const;
+    const definition = (hour: number) => agentInput("digest", {
+      enabled: true, schedule: { cron: `0 ${hour} * * *`, timezone: "UTC", refresh_artifact: "weekly" },
+      tools: { stageflow: { groups: ["artifacts.refresh"] } },
+    });
+    await service.create(project, definition(9), actor);
+    const enabled = await service.setEnabled(project, "digest", true, actor);
+    const timers = new MemoryTimerStore();
+    const source = new AgentScheduleSource({ owner: LOCAL_OWNER, service, projectRoot: project, timers, now: () => clock.now, logError: vi.fn() });
+    const handlers = {
+      "trigger.reconcile": () => source.reconcile(),
+      "agent.schedule": (timer: Parameters<typeof source.fire>[0]) => source.fire(timer),
+    };
+    const run = () => runDueTimers({ timers, runStore: dummyRunStore, handlers, nowIso: clock.now.toISOString() });
+    const pending = Promise.withResolvers<void>();
+    const refresh = vi.fn(() => pending.promise);
+    await source.start(refresh);
+    await run();
+    clock.advance(86_400_000);
+    await run();
+    expect(refresh).toHaveBeenCalledOnce();
+    await service.save(project, "digest", { definition: definition(15), baseRevision: enabled.agent.revision }, actor);
+    pending.reject(new Error("queue full"));
+    await vi.waitFor(async () => expect(await service.schedules.nextRun(project, "digest")).toBe("2026-10-16T15:00:00.000Z"));
+    clock.advance(120_000);
+    await run();
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("does not hold the driver while a scheduled turn runs, and does not start a second turn on top of it", async () => {

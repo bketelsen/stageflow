@@ -205,6 +205,7 @@ export class MemoryAgentStore implements AgentStorePort {
   ): Promise<void> {
     const row = this.definitionOf(owner, projectKey, agentId);
     if (!row) return;
+    if (patch.archived) this.clearSchedule(owner, projectKey, agentId);
     row.row = {
       ...row.row,
       archived: patch.archived ?? row.row.archived,
@@ -880,15 +881,19 @@ export class MemoryAgentStore implements AgentStorePort {
     });
   }
 
+  private clearSchedule(owner: OwnerScope, projectKey: string, agentId: string): void {
+    this.state.schedules = this.state.schedules.filter(
+      (row) => row.ownerId !== owner.id || row.projectKey !== projectKey || row.agentId !== agentId,
+    );
+  }
+
   private appendRevisionBody(owner: OwnerScope, projectKey: string, input: AppendRevisionInput): number {
     const agentId = input.definition.id;
     const existing = this.definitionOf(owner, projectKey, agentId);
     const revision = (existing?.row.currentRevision ?? 0) + 1;
     const previous = this.revisionOf(owner, projectKey, agentId, revision - 1)?.revision.definition;
     if (previous?.schedule?.refresh_artifact !== input.definition.schedule?.refresh_artifact) {
-      this.state.schedules = this.state.schedules.filter(
-        (row) => row.ownerId !== owner.id || row.projectKey !== projectKey || row.agentId !== agentId,
-      );
+      this.clearSchedule(owner, projectKey, agentId);
     }
     this.state.revisions.push({
       ownerId: owner.id,

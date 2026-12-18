@@ -119,9 +119,11 @@ To let an agent set its own report time in chat, grant `artifacts.schedule` and 
 
 The timer stores the next occurrence when it first sees a schedule. After downtime it fires once for missed times. Changing the cron or time zone replaces a saved time that no longer matches, even when the new time is later. If work is still running at the next occurrence, the Host skips that occurrence.
 
-A scheduled chat advances its timer before starting, so restarting the Host does not replay the turn. A report refresh stays due until it finishes. If the Host stops mid-refresh, the next startup checks the current schedule and permissions, then catches up once for the latest missed time. It reuses each successful binding snapshot saved at or after that time. A function interrupted before its result was saved may run again, including any external reads. A refresh that returns an error waits for the next scheduled time.
+A scheduled chat advances its timer before starting, so restarting the Host does not replay the turn. A report refresh stays due until it finishes. If the Host stops mid-refresh, the next startup checks the current schedule and permissions, then catches up once for the latest missed time. It reuses each successful binding snapshot saved at or after that time. A function interrupted before its result was saved may run again, including any external reads. The Live panel shows individual fetch times when a report combines snapshots from different times.
 
-Changing to another report or switching between a report and chat clears the previous due time. The new action starts at its next scheduled time.
+If a scheduled refresh returns an error, the Host tries again after two minutes, up to three attempts in total. Each retry checks the current permissions and only runs bindings still missing a successful result. If the next regular refresh comes first, it takes precedence. Restarting the Host resets the in-memory attempt count and catches up on the saved due time.
+
+Archiving the agent, changing to another report or switching between a report and chat clears the previous due time. The new action starts at its next scheduled time.
 
 ## Web chat (public page)
 

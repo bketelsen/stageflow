@@ -130,6 +130,14 @@ export function defineAgentStoreConformance(name: string, create: () => Promise<
       expect(await store.getScheduleNextRun(LOCAL_OWNER, PROJECT, "helper")).toBeUndefined();
     });
 
+    it("clears a due time on archive so a recreated agent cannot inherit it", async () => {
+      const store = await create();
+      await store.appendRevision(LOCAL_OWNER, PROJECT, revisionInput(NOW));
+      await store.setScheduleNextRun(LOCAL_OWNER, PROJECT, "helper", NOW);
+      await store.updateDefinitionState(LOCAL_OWNER, PROJECT, "helper", { archived: true }, LATER);
+      expect(await store.getScheduleNextRun(LOCAL_OWNER, PROJECT, "helper")).toBeUndefined();
+    });
+
     it("allows at most one pending approval per session", async () => {
       const store = await create();
       await store.insertSession(LOCAL_OWNER, PROJECT, session("ses_1", "t"));

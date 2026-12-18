@@ -145,3 +145,9 @@ To simulate the narrower window after saving a snapshot and before advancing the
 Typecheck, the Host build and 593 focused tests across 42 files passed. Tests covered a report with two bindings, changing from a report to chat, a returned error and a restart after several missed times. This recovers a scheduled view. A function interrupted before its snapshot was saved can run again. Work with external effects still needs its own recovery strategy.
 
 After the crash trials, we removed the daily test schedule, added a local comment and changed the spacing and quotes around Frosty's name. With the scheduling grant enabled, we asked Qwen for the Sunday refresh again. It made one successful scheduling call. The new timer was due on Sunday at 09:00 UTC, the overview stayed at version one and the YAML outside the schedule stayed byte-for-byte identical.
+
+### Recovery review
+
+Simulated time in Incus let us check two retries spaced two minutes apart without waiting for a weekly schedule. The Host stops after three attempts. Restarting during the delay still catches up on the original occurrence, with a new attempt count. An edit during a failed refresh moved the next run to the new time. Both store implementations cleared pending work on archive. The Live panel showed individual UTC fetch times for a mixed report.
+
+Typecheck, 596 focused backend tests, 26 console tests, the console build and both UI size checks passed.
