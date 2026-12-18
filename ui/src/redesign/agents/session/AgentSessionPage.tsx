@@ -334,7 +334,8 @@ function Timeline({ detail, now }: { detail: AgentSessionDetail; now: number }) 
 
 function SessionView({ agent, sessionId }: { agent: AgentDetail; sessionId: string | null }) {
   const agentId = agent.agent.id;
-  const project = getSurfaceScope("agents");
+  // Pin even the default project while a first reply is streaming.
+  const project = getSurfaceScope("agents") ?? null;
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState<{ prompt: string; reply: string; preview: { phase: "skeleton" | "error"; message?: string } | null } | null>(null);
   const [busy, setBusy] = useState(false);

@@ -24,10 +24,9 @@ export function clearScopesOutside(hash: string): void {
 
 export function syncSurfaceScope(hash: string): void {
   clearScopesOutside(hash);
-  if (hash.startsWith("#/agents/") && hash.includes("?")) {
-    const params = new URLSearchParams(hash.slice(hash.indexOf("?") + 1));
-    const root = params.get("project_root");
-    if (root !== null) setSurfaceScope("agents", root);
+  const [path, query] = hash.split("?", 2);
+  if (path === "#/agents" || path?.startsWith("#/agents/")) {
+    setSurfaceScope("agents", new URLSearchParams(query).get("project_root") ?? undefined);
   }
 }
 

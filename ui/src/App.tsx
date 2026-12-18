@@ -46,6 +46,7 @@ import {
   runStagePath,
   runStreamPath,
   agentSessionPath,
+  agentsPath,
   catalogPath,
   type Route,
 } from "./routes";
@@ -144,7 +145,7 @@ function ConsoleRoot() {
         go(catalogPath({ tab: "stages" }));
         return;
       }
-      go(`/${id}`);
+      go(id === "agents" ? agentsPath() : `/${id}`);
     },
     [go],
   );
@@ -277,7 +278,7 @@ function ConsoleRoot() {
   } else if (route.name === "agentSessions") {
     content = <AgentSessionsPage />;
   } else if (agentsRouteProps(route)) {
-    content = <AgentsRedesign key={route.name === "agents" ? undefined : getSurfaceScope("agents")} {...agentsRouteProps(route)!} />;
+    content = <AgentsRedesign key={getSurfaceScope("agents")} {...agentsRouteProps(route)!} />;
   } else if (route.name === "trigger") {
     content = (
       <TriggersPage

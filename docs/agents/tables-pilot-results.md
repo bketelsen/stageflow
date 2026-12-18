@@ -79,3 +79,11 @@ We installed Frosty under the same agent ID in two registered roots in an Incus 
 A follow-up test exposed a cached Open filter that still listed Alpha after a refresh. The Host now considers a filtered table result stale when a newer default snapshot exists. With networking disabled in the VM, we changed Beta’s status while the Open filter was active. **Refresh now** removed Beta immediately. Restoring the status and refreshing brought it back within the same 30-second window.
 
 Typecheck, both builds, the UI size checks, 72 focused Host tests and 136 focused UI tests passed. The console opens conversations. The embedded program stays read-only.
+
+### Conversation navigation review
+
+We reproduced a second way to lose the project. The original chat link survived a reload, but its **Sessions** breadcrumb opened an agent URL without a project. Reloading that page requested Frosty from the default project.
+
+In a fresh Incus VM, we followed the same path after the fix. Chromium kept the second project through the directory, editor, session list, conversation and run inspector. We checked reloads, browser Back, the navigation rail and switching back to the default project. With two installations named Frosty, Qwen saved `demo/alpha#flaky-test` after a reload. All 29 requests to Frosty in the conversation trial carried the second project. The default installation had no sessions or findings.
+
+Typecheck, both builds, UI size checks, 140 focused UI tests and 14 focused Host tests passed offline. The overview still uses snapshots. Choose **Refresh now** after a chat decision to update the active filter immediately.
