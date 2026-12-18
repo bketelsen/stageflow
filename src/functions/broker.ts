@@ -24,7 +24,12 @@ import {
   type FunctionKind,
   type JsonObject,
   assertJsonObject,
+  FUNCTION_JSON_BYTES_MAX,
+  jsonByteLength,
 } from "./protocol.js";
+import type { TableResult } from "../tables/storePort.js";
+
+type ArtifactTable = Extract<TableResult, { table: string }> & { read_at: string };
 
 export type FunctionEnvBinding = {
   alias: string;
@@ -43,6 +48,7 @@ export type FunctionBrokerInvoke = {
   kind: FunctionKind;
   source: string;
   context?: unknown;
+  artifactTable?: ArtifactTable;
   timeoutMs?: number;
   memoryLimitBytes?: number;
   roots?: { artifacts?: string; workspace?: string };
@@ -134,6 +140,12 @@ export class FunctionBroker {
     const envSource = input.env ?? this.env;
     const env = resolveEnv(grants.env ?? [], envSource, this.secrets());
     if (!env.ok) return failure(env.code, env.message);
+    const guest = guestContext(context.value, env.env);
+    if (input.artifactTable) {
+      const page = fitTablePage(guest, input.artifactTable);
+      if (!page) return failure("input_limit", "No table row fits in the function input");
+      guest.table = page;
+    }
     const call: ActiveCall = {
       grants,
       artifactsRoot: input.roots?.artifacts,
@@ -158,7 +170,7 @@ export class FunctionBroker {
         {
           invocationId: input.invocationId,
           source: input.source,
-          context: guestContext(context.value, env.env),
+          context: guest,
           timeoutMs: input.timeoutMs,
           memoryLimitBytes: input.memoryLimitBytes,
         },
@@ -245,6 +257,24 @@ export class FunctionBroker {
       });
     }
   }
+}
+
+// Count the final JSON after environment resolution. Keep whole rows and a usable cursor.
+function fitTablePage(guest: JsonObject, page: ArtifactTable): ArtifactTable | undefined {
+  const { rows, next_key, ...metadata } = page;
+  if (!rows.length) return page;
+  let bytes = jsonByteLength({ ...guest, table: { ...metadata, rows: [] } });
+  let count = 0;
+  for (const [index, row] of rows.entries()) {
+    bytes += jsonByteLength(row) + (index ? 1 : 0);
+    if (bytes > FUNCTION_JSON_BYTES_MAX) break;
+    const cursor = index + 1 < rows.length ? row.key : next_key;
+    const extra = cursor === undefined ? 0 : Buffer.byteLength(',"next_key":') + jsonByteLength(cursor);
+    if (bytes + extra <= FUNCTION_JSON_BYTES_MAX) count = index + 1;
+  }
+  if (count === rows.length) return page;
+  if (!count) return undefined;
+  return { ...metadata, rows: rows.slice(0, count), next_key: rows[count - 1]!.key };
 }
 
 function guestContext(context: JsonObject, env: Record<string, string>): JsonObject {

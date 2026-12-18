@@ -1,4 +1,5 @@
 import path from "node:path";
+import { grantedStageflowTools, stageflowGrantId } from "../toolkit/meta.js";
 import { grantedToolIds, type AgentDefinition } from "../config/loadAgent.js";
 import type { ApprovalActor } from "./store.js";
 import { functionToolAsksFirst } from "../functions/toolPolicy.js";
@@ -31,6 +32,11 @@ export function requiresAskFirst(
 ): boolean {
   if ((ALWAYS_ASK_FIRST as readonly string[]).includes(tool) || definition.approvals.ask_first.includes(tool)) return true;
   return functionToolAsksFirst(definition, tool, projectRoot);
+}
+
+export function canBindTable(definition: Pick<AgentDefinition, "approvals" | "tools">): boolean {
+  return grantedStageflowTools(definition.tools.stageflow).includes("read_table") &&
+    !requiresAskFirst(definition, stageflowGrantId("read_table"));
 }
 
 export function canApprove(definition: Pick<AgentDefinition, "approvals">, actor: ApprovalActor): boolean {

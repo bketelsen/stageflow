@@ -50,3 +50,17 @@ Use a project with neither a Frosty agent nor a findings table. The client check
 Review the agent in the destination project and enable it there. Ask “Publish the backlog even if it is empty.” Then ask “Track a flaky-test failure in demo/alpha (log 99) and update the report.” The new backlog should have one open finding. Check the original project still shows Alpha deferred and Beta open.
 
 The sample instructions use `owner/repo#flaky-test` for new flaky-test findings. They tell Frosty to reuse an existing key when its spelling differs. Exports keep your current instructions. Existing projects can adopt the convention without renaming old records.
+
+## Open a live overview
+
+With Frosty and the findings table installed, run this command from the checkout against a Host with table input support.
+
+```bash
+node examples/frosty/share.mjs overview "$TARGET"
+```
+
+Open the printed link in the console. The overview shows open and deferred counts, evidence, reasons and reminders. Choose a status to filter the rows. The counts always cover the whole displayed page. The timestamp tells you when the Host read the table. The overview shows up to 200 findings. Larger records may fit fewer rows within the function input limit. The heading labels partial totals with the number of rows included. Evidence, reasons and reminders longer than 120 characters end in an ellipsis. Ask Frosty in chat for the full record.
+
+Ask Frosty in chat to defer a finding and give a reason. Return to the overview, choose **All findings**, then use the console’s **Refresh now** in Details. A filtered query can reuse its own snapshot for 30 seconds. The Host runs the attached function without a model call. Filtering and refreshing leave the records alone. Frosty’s dated Markdown reports remain separate from the live overview.
+
+The command creates the [read-only function](frosty_overview.function.yaml), attaches it to Frosty, publishes [the program](overview.oui) as `agent:frosty/overview` and runs the first refresh. If a function with that name already exists, the script checks its full definition before attaching it. Rerunning reuses the attached function and republishes the program at that key. Review these two files before running it. Neither file comes from the shared folder. The function receives the table only during a live binding execution. If a refresh fails, the previous snapshot stays available with its original timestamp.

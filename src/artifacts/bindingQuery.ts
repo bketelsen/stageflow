@@ -24,7 +24,6 @@ import type { RefreshShareOptions } from "./refreshShare.js";
 import {
   createArtifactRefresh,
   executeLiveBinding,
-  invokeFor,
   loadPinnedFunction,
   refreshFunctions,
   withHostFunctions,
@@ -119,7 +118,7 @@ export function createBindingQuery(refresh: ArtifactRefresh): BindingQuery {
   };
   return {
     queryBinding: (db, deps, storageKey, request) =>
-      queryBinding(state, db, withHostFunctions(deps, refresh.functions), storageKey, request),
+      queryBinding(state, db, withHostFunctions({ tables: refresh.tables, ...deps }, refresh.functions), storageKey, request),
     budgetSize: () => state.budgets.size,
     seedBudget(key, startedAtMs, inFlight = 0) {
       state.budgets.set(key, { inFlight, startedAt: [startedAtMs] });
@@ -139,9 +138,10 @@ export function createArtifactHostServices(options?: {
   readFile?: (file: string) => Promise<string>;
   /** The Host's function invoker, for live bindings. */
   functions?: FunctionInvoker;
+  tables?: ArtifactRefreshDeps["tables"];
 }): ArtifactHostServices {
   const catalog = createBindingCatalog(options?.readFile ? { readFile: options.readFile } : undefined);
-  const refresh = createArtifactRefresh(catalog, options?.functions);
+  const refresh = createArtifactRefresh(catalog, options?.functions, options?.tables);
   const queries = createBindingQuery(refresh);
   const programs = createProgramValidation();
   return { refresh, queries, catalog, programs };
@@ -557,12 +557,10 @@ async function executeVariant(
     // Invocation history has no generic detail column (kind, code, and ids only).
     // The artifact key, binding id, and args hash are not stored, and neither are args or results.
     const outcome = await executeLiveBinding(
-      refreshFunctions(deps).service,
-      deps.projectRoot,
+      deps,
       ownerFromRow(row),
       binding,
       index,
-      invokeFor(deps),
       state.refresh.catalog,
       pinned,
     );

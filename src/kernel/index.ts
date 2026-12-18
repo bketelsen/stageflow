@@ -60,7 +60,7 @@ export { MemoryRevisionStore, type AgentRevisionLookup } from "../catalog/memory
 export type { PipelineRevision, RevisionSources } from "../catalog/revision.js";
 
 export {
-  TableError,
+  TableError, TableNotFoundError,
   type TableStore, type TableColumns, type TableFields, type TableRead, type TableResult, type TableWrite,
 } from "../tables/storePort.js";
 export { MemoryTableStore } from "../tables/memoryStore.js";

@@ -532,6 +532,9 @@ export async function publishArtifact(
   let programWarnings: ArtifactIssue[] = [];
   const bindings = fields.live?.bindings ?? fields.html?.bindings;
   if (bindings) {
+    if (input.scope === "session" && bindings.some((binding) => binding.table !== undefined)) {
+      fail(400, "artifact.binding_not_granted", "manifest.bindings", "Table input requires a project artifact");
+    }
     const catalog = input.catalog ?? createBindingCatalog();
     const programs = input.programs ?? createProgramValidation();
     await catalog.assertBindingsAtPublish(project.path, input.owner, bindings);

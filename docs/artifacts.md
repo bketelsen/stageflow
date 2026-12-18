@@ -729,6 +729,22 @@ The owner check reads the catalog, not a resolved pipeline (so an under-granted 
 
 Refresh passes the attachment's `grants` and no other capability. `grants: []`, or an attachment that omits `grants`, passes no capabilities. The grants are read again from the owner's current attachment at refresh. If that attachment cannot be resolved, the binding fails closed with `artifact.binding_not_granted` and the reason above.
 
+### Project table input
+
+A project agent with `read_table` can supply a table to an attached read-only tool function. Set `table` on the binding in a live manifest. For example, the [Frosty overview](../examples/frosty/README.md#open-a-live-overview) uses this binding.
+
+```json
+{ "id": "findings", "function": "frosty_overview", "table": "findings", "args": { "status": "all" } }
+```
+
+The Host reads the first page in key order from the artifact owner’s project. The function gets `context.table` with `table`, `columns`, `rows`, UTC `read_at` and an optional `next_key`. Rows have `key` and `values`. The Host includes up to 200 whole rows that fit the 256 KiB function input limit after counting arguments, table metadata, the cursor and the resolved environment. When rows are omitted, `next_key` is the last included key. If `next_key` is present, label any totals as partial. Viewer filters change `context.input` and leave the bound table fixed.
+
+Stage and session-scoped artifacts cannot request this input. The owning agent needs the read grant at publication and whenever the binding executes. Refresh has no interactive approval step. If `stageflow.read_table` is in `approvals.ask_first`, use an approved read in chat instead. A function that receives table input cannot declare network access, including GET and HEAD. Either restriction returns `artifact.binding_not_granted`. Removing the grant stops fresh reads. Previously published data can remain in saved snapshots. Changing the binding’s table drops the old snapshot.
+
+A missing table returns `tables.not_found`. Check the name and create the table in the artifact’s project. A missing or inaccessible store returns `tables.unavailable`. If even one row cannot fit, the function reports `input_limit`. The function’s result has a separate 256 KiB limit (`output_limit`).
+
+The standalone `sf artifact refresh` and `sf artifact query` commands use local SQLite in `$STAGEFLOW_HOME`. For [embedded Hosts](embedding-a-host.md) with a custom or in-memory table store, use the Host’s refresh and query endpoints so the reads and snapshots use that Host’s stores.
+
 ### Refresh and snapshots
 
 `POST /api/artifacts/<ownerKey>/<id>/refresh` runs every manifest binding, or only the ids in `{ "bindingIds": ["rows"] }`. The body may also set `ifStale` (boolean). The refresh body and the query body are at most 64 KiB. A larger body is `413` `artifact.too_large`. Publish still accepts a body up to 8 MiB. An empty `bindingIds` array is `400` `artifact.invalid_shape`. Omitting `bindingIds` runs every binding. An unknown id is `artifact.invalid_shape`. `ifStale` that is not a boolean is `400` `artifact.invalid_shape` at `ifStale`. `GET /api/artifacts/<ownerKey>/<id>/data` returns the current snapshots and does not run anything. Both take `project_root` the same way as the record route. A missing artifact, or a key from another project, is `404` `artifact.not_found`. More than one project and no `project_root` is `409` `artifact.ambiguous` with `project_roots`. A static artifact is `404` `artifact.not_live`. An expired artifact is `404` `artifact.content_unavailable` and is not refreshed. An unexpected failure is `500` with `artifact.refresh_failed` for refresh, `artifact.query_failed` for query, `artifact.approve_failed` for origin approve and revoke, `artifact.delete_failed` for delete, and `artifact.publish_failed` only for publish.

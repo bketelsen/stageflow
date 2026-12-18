@@ -53,3 +53,21 @@ A fresh Incus VM passed typecheck, both builds and 108 focused tests offline. We
 In the repeat Qwen trial, both enabled agents had web chat off and no public URL. The new project published an empty report, then recorded log 99. Both agents used `demo/alpha#flaky-test` as suggested in the instructions. The original rows and report stayed unchanged.
 
 This demonstrates a client-driven transfer into an unused project. The checksums catch accidental changes. The Host validates individual requests, but it does not verify the package, reserve the destination or install both resources atomically.
+
+## Live overview trial
+
+We added the [overview](../../examples/frosty/README.md#open-a-live-overview) to a fresh project in an isolated Incus VM. Typecheck, both builds and 420 focused tests across 24 files passed offline. The Host test covered an empty backlog, a changed decision, a filtered query and a 201-row backlog. The overview marked the first 200 rows as a partial result. Removing Frosty’s table read grant blocked the next refresh and preserved the previous snapshot.
+
+With the guest reconnected, Qwen recorded two findings and deferred Alpha until the next release because the project was waiting for a new runner. Refreshing the console in Chromium showed one deferred and one open finding. The Deferred filter showed only Alpha. The CLI’s Open query returned only Beta.
+
+We then edited the attached function to throw. Refresh reported the error and kept the last good rows and timestamp. Restoring the function produced a fresh snapshot. The overview also refreshed and filtered with the guest network disconnected.
+
+The overview is read-only. Decisions still happen in chat. The example installs the view and function from the checkout separately from the shared folder.
+
+### Overview review follow-up
+
+A fresh Incus VM reproduced `input_limit` with ten rows of 30,000 bytes of UTF-8 log text each. After counting the complete input, the function received eight intact rows with a cursor on the eighth key. A second trial with 200 smaller log excerpts found a separate `output_limit` in the formatted report. The overview now labels partial pages and previews long text while the table retains the full record.
+
+Typecheck and 492 focused tests in 29 files passed offline. Tests verified that an ask-first read or a function declaring GET access prevented the table read, and that a missing table and an unavailable store produced different errors. A changed timeout on an existing unattached function stopped automatic attachment.
+
+A rapid return from chat exposed a stale count. The program’s own Refresh button ran the default query against the previous snapshot. We removed that button and verified in Chromium that **Refresh now** in the console requests a fresh snapshot even within the 30-second window. A filtered query has its own cache.

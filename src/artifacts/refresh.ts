@@ -25,11 +25,14 @@ import {
   type ArtifactSnapshotSource,
 } from "./refreshPolicy.js";
 import { createRefreshShare, type RefreshShare, type RefreshShareOptions } from "./refreshShare.js";
+import { TABLE_PAGE_SIZE } from "../tables/rules.js";
+import { TableNotFoundError, type TableStore } from "../tables/storePort.js";
 import type { OwnerScope } from "../owner/ownerScope.js";
 import type { ArtifactStorePort, LiveArtifactRow } from "./storePort.js";
 import { sqliteArtifactStore } from "../runstore/sqlite/artifactStore.js";
 
 export type ArtifactRefreshDeps = {
+  tables?: Pick<TableStore, "read">;
   owner: OwnerScope;
   /** Absolute catalog path (or the wire id when the project has no catalog root). Used to load functions. */
   projectRoot: string;
@@ -196,6 +199,7 @@ export type ArtifactRefresh = {
   catalog: BindingCatalog;
   /** The Host's function invoker, when the refresh was built with one. */
   functions: FunctionInvoker | undefined;
+  tables?: ArtifactRefreshDeps["tables"];
   share: RefreshShare;
   refreshShareIdle(): boolean;
   refreshLockHeld(key: string): boolean;
@@ -217,6 +221,7 @@ export type ArtifactRefresh = {
 export function createArtifactRefresh(
   catalog: BindingCatalog = createBindingCatalog(),
   functions?: FunctionInvoker,
+  tables?: ArtifactRefreshDeps["tables"],
 ): ArtifactRefresh {
   const state: RefreshLockState = {
     held: new AsyncLocalStorage(),
@@ -231,6 +236,7 @@ export function createArtifactRefresh(
   return {
     catalog,
     functions,
+    tables,
     share,
     refreshShareIdle: () =>
       share.refreshInFlightCount() === 0 &&
@@ -240,7 +246,7 @@ export function createArtifactRefresh(
     refreshLockHeld: (key) => refreshLockHeld(state, key),
     withRefreshLock: (key, fn, kind) => withRefreshLock(state, key, fn, kind),
     refreshArtifact: (db, deps, key, options) =>
-      runRefreshArtifact(state, share, catalog, db, withHostFunctions(deps, functions), key, options),
+      runRefreshArtifact(state, share, catalog, db, withHostFunctions({ tables, ...deps }, functions), key, options),
     recoverRefreshingArtifacts: (db, owner, scope, nowMs) =>
       recoverRefreshingArtifacts(db, owner, scope, nowMs, heldRefreshKeys(state)),
   };
@@ -608,7 +614,6 @@ async function refreshLocked(
     const bindingIdsPath = options.bindingIdsIssuePath ?? "bindingIds";
     const selected = selectBindings(manifest, options.bindingIds, bindingIdsPath);
     for (const id of options.skipBindingIds ?? []) selected.delete(id);
-    const invoke = invokeFor(deps);
     const now = deps.now ?? (() => new Date().toISOString());
     const artifactOwner = ownerFromRow(row);
     const startedVersion = row.current_version;
@@ -643,7 +648,7 @@ async function refreshLocked(
     for (let index = 0; index < manifest.bindings.length; index += 1) {
       const binding = manifest.bindings[index]!;
       if (!runnable.has(binding.id)) continue;
-      const outcome = await executeLiveBinding(refreshFunctions(deps).service, deps.projectRoot, artifactOwner, binding, index, invoke, catalog);
+      const outcome = await executeLiveBinding(deps, artifactOwner, binding, index, catalog);
       if (outcome.code) errors.push({ binding_id: binding.id, code: outcome.code });
       else if (outcome.valueJson !== undefined) {
         ready.push({ binding, valueJson: outcome.valueJson, duration: outcome.duration ?? 0 });
@@ -736,28 +741,40 @@ function outputFailure(definition: FunctionDefinition, value: unknown): string |
 }
 
 export async function executeLiveBinding(
-  service: FunctionService,
-  projectRoot: string,
+  deps: ArtifactRefreshDeps,
   owner: ArtifactOwner,
   binding: LiveBinding,
   index: number,
-  invoke: NonNullable<ArtifactRefreshDeps["invoke"]>,
   catalog: BindingCatalog,
   pinned?: { definition: FunctionDefinition; revision: number },
 ): Promise<{ code?: string; valueJson?: string; duration?: number }> {
   try {
-    const loaded = pinned ?? (await loadPinnedFunction(service, projectRoot, binding.function));
+    const { projectRoot } = deps;
+    const loaded = pinned ?? (await loadPinnedFunction(refreshFunctions(deps).service, projectRoot, binding.function));
     const checked = await catalog.checkBinding(projectRoot, owner, binding, index, loaded?.definition);
     if (checked.failure) return { code: checked.failure.code };
     if (!loaded) return { code: "artifact.function_changed" };
     const started = Date.now();
     let view: FunctionRunView;
     try {
+      const invoke = invokeFor(deps);
+      let table;
+      if (binding.table !== undefined) {
+        if (!deps.tables) return { code: "tables.unavailable" };
+        try {
+          const page = await deps.tables.read(deps.owner, projectRoot, { table: binding.table, limit: TABLE_PAGE_SIZE });
+          if (!("rows" in page)) return { code: "tables.unavailable" };
+          table = { ...page, read_at: deps.now?.() ?? new Date().toISOString() };
+        } catch (error) {
+          return { code: error instanceof TableNotFoundError ? "tables.not_found" : "tables.unavailable" };
+        }
+      }
       view = await invoke(projectRoot, {
         functionId: binding.function,
         kind: "tool",
         revision: loaded.revision,
         input: { kind: "tool", input: binding.args, envelope: null },
+        ...(table ? { artifactTable: table } : {}),
         historyKind: "artifact",
         grants: checked.grants,
       });

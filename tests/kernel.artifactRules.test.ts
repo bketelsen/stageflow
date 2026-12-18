@@ -50,6 +50,17 @@ describe("kernel artifact rules", () => {
     expect(result.live.live_status).toBeNull();
   });
 
+  it("drops a snapshot when the binding changes its table", () => {
+    const original = { ...binding("a", "fn"), table: "old" };
+    const result = reconcileLiveSnapshots({
+      snapshots: [snap("a", {}, "ok", "2026-01-02")],
+      bindings: [{ ...original, table: "new" }],
+      previousManifestJson: manifest([original]),
+    });
+    expect(result.keep).toEqual([]);
+    expect(result.live.live_status).toBeNull();
+  });
+
   it("adds snapshots up to a live status", () => {
     const bindings = [binding("a", "fn"), binding("b", "fn")];
     const both = [snap("a", {}, "ok", "2026-01-02"), snap("b", {}, "ok", "2026-01-05")];

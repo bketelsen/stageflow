@@ -641,6 +641,11 @@ const PUBLISH_CASES: PublishCase[] = [
     verdict: "artifact.invalid_shape",
   },
   {
+    name: "a table input without a session read grant",
+    params: { kind: "live.declarative", title: "Rows", content: declarative, format: "openui-lang", library: { name: "stageflow", version: "1.0.0" }, bindings: [{ id: "rows", function: "weekly", table: "items", args: {} }] },
+    verdict: "artifact.binding_not_granted",
+  },
+  {
     name: "a binding to a function that does not exist",
     params: { kind: "live.declarative", title: "Runs", content: declarative, format: "openui-lang", library: { name: "stageflow", version: "1.0.0" }, bindings: [{ id: "rows", function: "weekly", args: {} }] },
     verdict: "artifact.binding_unknown_function",

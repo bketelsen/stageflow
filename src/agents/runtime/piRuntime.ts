@@ -54,7 +54,7 @@ import type { AgentStorePort } from "../storePort.js";
 import { agentSessionIsEval, SessionPublishError, type SessionPublishBody, type SessionPublishSuccess } from "../../artifacts/sessionPublish.js";
 import { createSessionArtifactScope, type SessionArtifactScope } from "../../artifacts/sessionScope.js";
 import { createCardRateLimiter, type CardRateLimiter } from "../../genui/budget.js";
-import { forbiddenWriteTarget } from "../policy.js";
+import { canBindTable, forbiddenWriteTarget } from "../policy.js";
 import { prepareExecutionLaunch, type SandboxRunner } from "../sandbox.js";
 import { grantedStageflowTools, isOperatorOnlyTool, type ToolkitTool } from "../../toolkit/index.js";
 import { grantIdForPiTool, STAGEFLOW_PI_PREFIX, type CompleteInput, type CompleteResult, type ConversationBackend, type TurnHooks } from "./types.js";
@@ -569,7 +569,9 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
       policy: {
         ...uiPolicy(definition.ui, htmlSignal(options.htmlCardsAvailable)),
         canSave: agentHoldsSaveCard(definition) && options.sessionCards !== undefined && options.artifactStore !== undefined,
-        canPublish: grantedSf.has("save_artifact") ? { kinds: PUBLISH_KINDS } : false,
+        canPublish: grantedSf.has("save_artifact")
+          ? { kinds: PUBLISH_KINDS, tableInput: canBindTable(definition) }
+          : false,
         ...(input.anonymousPublicTools ? { visitorSession: true } : {}),
       },
       budget,

@@ -1,0 +1,7 @@
+root = Stack([header, totals, filter, findings], "column", "l")
+$status = "all"
+data = Query("frosty_overview", {status: $status}, {rows: [], open: 0, deferred: 0, total: 0, asOf: "", heading: "Findings"})
+header = CardHeader("Findings overview", data.asOf)
+totals = Stack([Stat("Tracked", "" + data.total, "neutral"), Stat("Open", "" + data.open, "running"), Stat("Deferred", "" + data.deferred, "needs")], "row", "m", "center")
+filter = Select("status", [SelectItem("all", "All findings"), SelectItem("open", "Open"), SelectItem("deferred", "Deferred")], "Status", null, $status)
+findings = Card([CardHeader(data.heading), Table([Col("Finding", data.rows.key), Col("Status", data.rows.status), Col("Revisit", data.rows.revisit), Col("Reason", data.rows.reason), Col("Evidence", data.rows.evidence)])])

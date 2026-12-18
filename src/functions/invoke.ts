@@ -10,7 +10,7 @@ import {
   type FunctionKind,
 } from "../config/loadFunction.js";
 import { FunctionError } from "./service.js";
-import { FunctionBroker, type FunctionBrokerOptions, type FunctionGrants } from "./broker.js";
+import { FunctionBroker, type FunctionBrokerInvoke, type FunctionBrokerOptions, type FunctionGrants } from "./broker.js";
 import {
   diagnosticCode,
   recordFunctionInvocation,
@@ -61,6 +61,7 @@ export type FunctionCallInput = {
   sessionId?: string | null;
   /** Overrides the history row kind. Artifact refresh records `artifact`. */
   historyKind?: FunctionInvocationKind;
+  artifactTable?: FunctionBrokerInvoke["artifactTable"];
   roots?: { artifacts?: string; workspace?: string };
   containerName?: string;
   containerDockerBin?: string;
@@ -207,6 +208,7 @@ export class FunctionInvoker {
       historyKind: input.historyKind ?? historyKind(definition.kind),
       grants: intersectGrants(definition, input.grants ?? []),
       context: input.input,
+      artifactTable: input.artifactTable,
       timeoutMs: input.timeoutMs ?? definition.timeout_ms,
       memoryLimitBytes: input.memoryLimitBytes,
       real: true,
@@ -265,6 +267,7 @@ export class FunctionInvoker {
     historyKind: FunctionInvocationKind;
     grants: FunctionGrants;
     context: unknown;
+    artifactTable?: FunctionBrokerInvoke["artifactTable"];
     timeoutMs?: number;
     memoryLimitBytes?: number;
     real: boolean;
@@ -288,6 +291,7 @@ export class FunctionInvoker {
       kind: input.definition.kind,
       source: input.source,
       context: input.context === undefined ? {} : input.context,
+      artifactTable: input.artifactTable,
       timeoutMs: input.timeoutMs,
       memoryLimitBytes: input.memoryLimitBytes,
       roots: input.roots,
