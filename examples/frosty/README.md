@@ -105,7 +105,7 @@ Both commands stop if the local dashboard differs. To replace it deliberately, a
 
 ## Refresh the overview on Sundays
 
-Use an enabled Frosty with the overview active in the Host's default agent project. In **Edit agent**, grant **artifacts.refresh** and leave refresh and table reads off the ask-first list. Under **Schedule**, select **Refresh a live artifact**, enter `overview` and choose the time. For 9 am Sunday in UTC the schedule in Frosty's agent file looks like this.
+Use an enabled Frosty with the overview active in either registered project. In **Edit agent**, grant **artifacts.refresh** and leave refresh and table reads off the ask-first list. Under **Schedule**, select **Refresh a live artifact**, enter `overview` and choose the time. For 9 am Sunday in UTC the schedule in Frosty's agent file looks like this.
 
 ```yaml
 schedule:

@@ -65,6 +65,7 @@ import {
 
 /** Lookups outside the agents directory, used only to produce non-blocking warnings. */
 export type AgentEnvironment = {
+  hasLiveArtifact?(root: string, agentId: string, id: string): Promise<boolean>;
   /** Server names in the project's `.mcp.json`, or undefined when there is no usable catalog. */
   mcpServerNames(projectRoot: string): Promise<string[] | undefined>;
   skillNames(projectRoot: string): Promise<string[] | undefined>;
@@ -647,6 +648,14 @@ export class AgentService {
         path: "schedule.refresh_artifact",
         code: "agent.schedule_refresh_blocked",
         message: "Scheduled refresh is paused. It needs artifacts.refresh without ask-first.",
+      });
+    }
+    const target = definition.schedule?.refresh_artifact;
+    if (target && (await this.environment.hasLiveArtifact?.(projectRoot, definition.id, target)) === false) {
+      warnings.push({
+        path: "schedule.refresh_artifact",
+        code: "agent.schedule_artifact_unavailable",
+        message: `Could not find a live artifact named "${target}" owned by this agent in this project. Check the ID or publish it before the schedule runs.`,
       });
     }
     if (definition.web_chat.enabled && !definition.web_chat.slug) {

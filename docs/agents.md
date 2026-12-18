@@ -110,12 +110,12 @@ What holds this in place:
 
 ## Schedules
 
-The Host scans enabled agents in its default agent project every 30 seconds. Set `STAGEFLOW_AGENT_SCHEDULE_TICK_INTERVAL_MS` to change that interval or to `0` to turn schedules off. Each agent has one schedule. Choose an action in **Edit agent** or set it in [the agent definition](agent-definition.md#schedule).
+The Host scans enabled agents in its default project, workspace and registered projects every 30 seconds. Each schedule runs in its own project, even when two agents have the same ID. **On upgrade**, check enabled agents in other projects. Previously dormant chat schedules can now call models and use the agent's granted tools. Set `STAGEFLOW_AGENT_SCHEDULE_TICK_INTERVAL_MS` to change that interval or to `0` to turn schedules off. Each agent has one schedule. Choose an action in **Edit agent** or set it in [the agent definition](agent-definition.md#schedule).
 
 - **Start a conversation** uses `message` as the user message, defaulting to “Scheduled check-in.” Normal turn costs apply.
 - **Refresh a live artifact** runs the current bindings of an artifact owned by that agent. For example, `refresh_artifact: overview` on Frosty updates `agent:frosty/overview`. This uses the same refresh path as **Refresh now**, without opening a session or calling the chat model. The function runs with its existing grants. See the last refresh and any binding errors on the artifact.
 
-The timer stores the next occurrence when it first sees a schedule. After downtime it fires once for missed times. Moving a schedule earlier advances the next run. If work is still running at the next occurrence, the Host skips that occurrence. It records the following time before starting work, so a crash during refresh can leave the old snapshot until the next run.
+The timer stores the next occurrence when it first sees a schedule. After downtime it fires once for missed times. Changing the cron or time zone replaces a saved time that no longer matches, even when the new time is later. If work is still running at the next occurrence, the Host skips that occurrence. It records the following time before starting work, so a crash during refresh can leave the old snapshot until the next run.
 
 ## Web chat (public page)
 

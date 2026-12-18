@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **On upgrade**, enabled agents with chat schedules in registered projects or the workspace can now use models and tools on schedule. Review these schedules if you previously relied on only the default project running them. Schedule edits that move a run later take effect before the old time fires.
 - [Agent schedules](docs/agents.md#schedules) can refresh a live artifact with `refresh_artifact` without opening a chat or calling the model. The console offers both actions.
 - Agent function attachments support `chat: false` for live artifact bindings. `POST /api/artifacts/validate` checks a program before publication. Frosty uses both during activation and preserves local dashboard changes unless given `--replace`.
 - The [Frosty example](examples/frosty/README.md#share-a-customized-overview) can export the published overview and its function with the agent and schema. Recipients can review and activate the dashboard separately.

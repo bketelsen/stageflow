@@ -1,8 +1,13 @@
 import { assertHostAcceptingWork } from "../runtime/hostWorkGate.js";
+import { agentProjectKey } from "./store.js";
 import { AgentError } from "./errors.js";
 import { EVAL_SESSION_SOURCE, isEvalSession } from "./evalSession.js";
 import type { AgentService, AgentSessionDetail } from "./service.js";
 import { AgentConversation, type ConversationOptions, type SendTurnInput } from "./sessions.js";
+
+function openingKey(projectRoot: string, agentId: string): string {
+  return `agent:${agentProjectKey(projectRoot)}:${agentId}`;
+}
 
 /**
  * Serializes turns per session (or per agent while a session is being
@@ -41,10 +46,11 @@ export class AgentChatController {
       const { session } = await this.options.service.getSession(input.projectRoot, input.sessionId);
       if (isEvalSession(session)) throw new AgentError("agent.session_eval_readonly", "Eval sessions are read only");
     }
-    return this.runExclusive(input.sessionId ?? `agent:${input.agentId}`, async () => {
+    const agentKey = openingKey(input.projectRoot, input.agentId);
+    return this.runExclusive(input.sessionId ?? agentKey, async () => {
       const chat = new AgentConversation(this.options);
       if (input.sessionId) this.activeBySession.set(input.sessionId, chat);
-      else this.activeByAgent.set(input.agentId, chat);
+      else this.activeByAgent.set(agentKey, chat);
       let openedSessionId: string | undefined;
       try {
         return await chat.send({
@@ -59,7 +65,7 @@ export class AgentChatController {
         const sessionId = input.sessionId ?? openedSessionId;
         if (sessionId && this.stopped.delete(sessionId)) await this.release(sessionId);
         if (sessionId && this.activeBySession.get(sessionId) === chat) this.activeBySession.delete(sessionId);
-        if (this.activeByAgent.get(input.agentId) === chat) this.activeByAgent.delete(input.agentId);
+        if (this.activeByAgent.get(agentKey) === chat) this.activeByAgent.delete(agentKey);
       }
     });
   }
@@ -92,8 +98,8 @@ export class AgentChatController {
   }
 
   /** Stop a turn that is still opening its session (client left before the session id arrived). */
-  stopOpening(agentId: string): boolean {
-    const chat = this.activeByAgent.get(agentId);
+  stopOpening(projectRoot: string, agentId: string): boolean {
+    const chat = this.activeByAgent.get(openingKey(projectRoot, agentId));
     if (!chat) return false;
     chat.stop();
     return true;

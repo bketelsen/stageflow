@@ -115,3 +115,11 @@ We reopened Beta in the table, stopped the Host and let two scheduled times pass
 Typecheck, both builds, UI size checks, 357 focused Host tests and 33 console tests passed. An existing pipeline catch-up test is marked skipped. The agent timer tests cover replay, changed grants and timers belonging to another owner or project.
 
 This refreshes a live view. It does not discover issues or create a durable job for each report. The timer advances before work starts, so an interrupted refresh can wait until the next occurrence.
+
+### Registered projects and schedule edits
+
+We installed and enabled two agents named Frosty in separate registered projects on one Host in Incus. With networking off, both refreshed on the same ten-second boundary. Each showed its own row, and neither had a session. Then we changed only the second schedule to a chat turn. Qwen recorded a new Beta finding and published the backlog in that project. The first Frosty continued refreshing its original row and had no conversations.
+
+Existing enabled chat schedules outside the default project now run too. They can use the configured model and tools. In the editor, a missing or static refresh target produces a warning and the operator can still save.
+
+Typecheck, both builds, UI size checks, 382 focused Host tests and 33 console tests passed. Tests included a schedule moved later just before dispatch and matching agent IDs in a newly registered project. Operator setup and recovery of interrupted work remain separate from the multi-project change.
