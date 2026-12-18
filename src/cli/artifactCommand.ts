@@ -29,6 +29,7 @@ import {
 import { catalogRootsForArtifacts } from "../artifacts/projectScope.js";
 import { artifactOwnerKey, type ArtifactOwner, type ArtifactRecord } from "../artifacts/record.js";
 import { readRunArtifact } from "../runread/readArtifact.js";
+import { SqliteTableStore } from "../tables/sqliteStore.js";
 import { globalStageflowHome } from "../project/globalHome.js";
 import { createRunStoreAfterHostEnsure, sqliteConnectionFromStore } from "../runstore/createStore.js";
 import { sqliteArtifactStore, sqlitePublishStores } from "../runstore/sqlite/artifactStore.js";
@@ -845,7 +846,10 @@ async function runRefreshSubcommand(
       return reportQueryError(new ArtifactQueryError(404, "artifact.not_live", "Artifact is not live"), parsed.json, out);
     }
     const root = roots.find((item) => item.project_root === record.project.id);
-    const artifacts = createArtifactHostServices({ functions: createFunctionInvoker({ store: store.functions }) });
+    const artifacts = createArtifactHostServices({
+      functions: createFunctionInvoker({ store: store.functions }),
+      tables: new SqliteTableStore(globalStageflowHome()),
+    });
     const result = await artifactCall(() => artifacts.refresh.refreshArtifact(
       db,
       { owner: LOCAL_OWNER, projectRoot: root?.path ?? record.project.id, projectId: record.project.id },
@@ -905,7 +909,10 @@ async function runQuerySubcommand(
     const record = await readArtifact(artifactStore, LOCAL_OWNER, parts.ownerKey, parts.id, parsed.projectRoot, roots);
     const root = roots.find((item) => item.project_root === record.project.id);
     const args = parseQueryArgsJson(parsed.args);
-    const artifacts = createArtifactHostServices({ functions: createFunctionInvoker({ store: store.functions }) });
+    const artifacts = createArtifactHostServices({
+      functions: createFunctionInvoker({ store: store.functions }),
+      tables: new SqliteTableStore(globalStageflowHome()),
+    });
     const result = await artifactCall(() => artifacts.queries.queryBinding(
       db,
       { owner: LOCAL_OWNER, projectRoot: root?.path ?? record.project.id, projectId: record.project.id },

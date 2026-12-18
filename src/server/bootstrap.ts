@@ -706,7 +706,7 @@ export async function bootstrapStageflowHost(
   const tables = options.tableStore ?? (options.store || !sqliteConnection ? new MemoryTableStore() : new SqliteTableStore(ctx.globalHome));
   const functionService = new FunctionService({ store: rawStore.functions });
   const functionInvoker = createFunctionInvoker({ store: rawStore.functions, service: functionService, hostRuntime: functionRuntime });
-  const artifacts = createArtifactHostServices({ functions: functionInvoker });
+  const artifacts = createArtifactHostServices({ functions: functionInvoker, tables });
   if (sqliteConnection !== undefined) {
     try {
       ensureArtifactSearchIndex(sqliteConnection);

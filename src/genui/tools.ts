@@ -215,6 +215,11 @@ async function handlePublish(args: unknown, surface: Surface): Promise<GenUiTool
     const port = surface.publish;
     if (!port) throw new SessionPublishError("artifact.invalid_shape", "artifact publish is not available");
     const body = await runGenUiPort(() => publishBodyFromToolParams(args, port.readPath));
+    const bindings = (body.manifest as { bindings?: unknown } | undefined)?.bindings;
+    if (Array.isArray(bindings) && bindings.some((binding) => binding?.table !== undefined)
+        && !(surface.policy.canPublish && surface.policy.canPublish.tableInput)) {
+      throw new SessionPublishError("artifact.binding_not_granted", "Table input requires read_table access in this session");
+    }
     return { ok: true, value: publishedPayload(await runGenUiPort(() => port.publish(body))) };
   } catch (error) {
     if (error instanceof ArtifactPublishError || error instanceof SessionPublishError) {

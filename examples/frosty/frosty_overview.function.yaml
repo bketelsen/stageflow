@@ -1,0 +1,32 @@
+id: frosty_overview
+name: Findings overview
+kind: tool
+tool_name: frosty_overview
+tool_description: Format the findings overview during artifact refresh. In chat, use read_table instead.
+input_schema:
+  type: object
+  properties:
+    status: { type: string, enum: [all, open, deferred] }
+  required: [status]
+  additionalProperties: false
+source: |
+  export const access = {};
+  export default function execute(context) {
+    const page = context.table;
+    if (!page) return { message: "Use read_table for findings in chat." };
+    const rows = page.rows.map(({ key, values }) => ({
+      key, status: values.status ?? "unknown", evidence: values.evidence ?? "—",
+      reason: values.reason ?? "—", revisit: values.revisit ?? "—"
+    }));
+    const status = context.input.status;
+    const visible = rows.filter(row => status === "all" || row.status === status);
+    const scope = page.next_key ? "First " + rows.length + " findings only" : "All findings";
+    return {
+      total: rows.length,
+      open: rows.filter(row => row.status === "open").length,
+      deferred: rows.filter(row => row.status === "deferred").length,
+      asOf: scope + " · " + page.read_at,
+      heading: visible.length ? "Findings" : rows.length ? "No findings match this filter" : "No findings yet",
+      rows: visible
+    };
+  }

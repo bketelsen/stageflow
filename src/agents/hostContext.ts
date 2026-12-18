@@ -184,7 +184,7 @@ export async function createAgentHostContext(options: {
     },
   });
   await service.recoverInterruptedTurns();
-  const artifacts = options.artifacts ?? createArtifactHostServices({ functions });
+  const artifacts = options.artifacts ?? createArtifactHostServices({ functions, tables: options.toolkitDeps?.tables });
   const sessionArtifacts = options.sessionArtifacts ?? createSessionArtifactScope();
   let toolkit: ToolkitTool[] | undefined;
   let chatRef: AgentChatController | undefined;

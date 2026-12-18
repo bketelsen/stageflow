@@ -14,6 +14,7 @@ import {
 export type LiveBinding = {
   id: string;
   function: string;
+  table?: string;
   args: Record<string, unknown>;
 };
 
@@ -105,6 +106,10 @@ export function collectLiveBindings(bindingsRaw: unknown, issues: ArtifactIssue[
     if (typeof functionId !== "string" || !FUNCTION_ID.test(functionId)) {
       issues.push({ path: `${base}.function`, message: "function must be a function id" });
     }
+    const table = entry.table;
+    if (table !== undefined && (typeof table !== "string" || !table || Buffer.byteLength(table) > 512)) {
+      issues.push({ path: `${base}.table`, message: "table must be a name of 1–512 UTF-8 bytes" });
+    }
     const args = entry.args;
     if (!isRecord(args)) {
       issues.push({ path: `${base}.args`, message: "args must be an object" });
@@ -112,7 +117,7 @@ export function collectLiveBindings(bindingsRaw: unknown, issues: ArtifactIssue[
       issues.push({ path: `${base}.args`, message: `args must be at most ${LIVE_BINDING_ARGS_MAX_BYTES} bytes` });
     }
     if (typeof id === "string" && typeof functionId === "string" && isRecord(args) && issues.every((issue) => !issue.path.startsWith(base))) {
-      bindings.push({ id, function: functionId, args });
+      bindings.push({ id, function: functionId, args, ...(typeof table === "string" ? { table } : {}) });
     }
   }
   return bindings;

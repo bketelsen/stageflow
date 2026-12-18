@@ -40,7 +40,7 @@ export function publishArtifactParameterSchema() {
       format: Type.Optional(Type.String()),
       library: Type.Optional(Type.Object({ name: Type.String(), version: Type.String() })),
       bindings: Type.Optional(
-        Type.Array(Type.Object({ id: Type.String(), function: Type.String(), args: Type.Record(Type.String(), Type.Unknown()) })),
+        Type.Array(Type.Object({ id: Type.String(), function: Type.String(), table: Type.Optional(Type.String()), args: Type.Record(Type.String(), Type.Unknown()) })),
       ),
       refresh: Type.Optional(
         Type.Object({

@@ -244,7 +244,7 @@ function bytesFrom(value: z.infer<typeof saveArtifactSchema>): Buffer {
 export function registerArtifactTools(server: McpServer, deps: McpToolDeps): void {
   const artifacts =
     deps.artifacts ??
-    createArtifactHostServices({ functions: deps.functionInvoker ?? createFunctionInvoker({ store: deps.store.functions }) });
+    createArtifactHostServices({ tables: deps.tables, functions: deps.functionInvoker ?? createFunctionInvoker({ store: deps.store.functions }) });
   const open = () => {
     const db = sqliteConnectionFromStore(deps.store);
     if (db === undefined) {

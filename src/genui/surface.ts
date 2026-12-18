@@ -26,7 +26,7 @@ export type SurfacePolicy = {
   canSave: boolean;
   /** An anonymous visitor's session on a public chat link: a saved card stays in that conversation (session scope). */
   visitorSession?: boolean;
-  canPublish: false | { kinds: readonly string[] };
+  canPublish: false | { kinds: readonly string[]; tableInput?: boolean };
   /** False when the kinds are only known per session (the Guide): the tool description stays neutral and the prompt lists them. */
   describeKinds: boolean;
 };

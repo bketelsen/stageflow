@@ -63,7 +63,7 @@ export function liveRefreshState(
  * the version before it, or null for version 1.
  *
  * Keeps the snapshots the new version still asks for, except those whose binding now calls another
- * function, and returns the live status of what is kept: all null when no `ok` snapshot is left.
+ * function or reads another table, and returns the live status of what is kept: all null when no `ok` snapshot is left.
  */
 export function reconcileLiveSnapshots<Row extends LiveSnapshotRow>(input: {
   snapshots: readonly Row[];
@@ -74,13 +74,15 @@ export function reconcileLiveSnapshots<Row extends LiveSnapshotRow>(input: {
   const { bindings } = input;
   if (bindings === null) return { keep: [], live: reset };
   const keep = new Set(bindings.map((binding) => pairKey(binding.id, argsHash(binding.args))));
-  const previousFunctions = new Map<string, string>();
+  const previous = new Map<string, LiveBinding>();
   for (const binding of loadStoredLiveBindings(input.previousManifestJson)?.bindings ?? []) {
-    previousFunctions.set(binding.id, binding.function);
+    previous.set(binding.id, binding);
   }
   for (const binding of bindings) {
-    const before = previousFunctions.get(binding.id);
-    if (before !== undefined && before !== binding.function) keep.delete(pairKey(binding.id, argsHash(binding.args)));
+    const before = previous.get(binding.id);
+    if (before && (before.function !== binding.function || before.table !== binding.table)) {
+      keep.delete(pairKey(binding.id, argsHash(binding.args)));
+    }
   }
   const kept = input.snapshots.filter((row) => keep.has(pairKey(row.binding_id, row.args_hash)));
   if (successfulSnapshots(kept, bindings).length === 0) return { keep: kept, live: reset };

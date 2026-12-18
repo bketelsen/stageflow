@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
+import { grantedStageflowTools } from "../toolkit/meta.js";
 import { parseAgentYaml } from "../config/loadAgent.js";
 import {
   parseFunctionAttachment,
@@ -174,7 +175,7 @@ export function argsFailure(definition: FunctionDefinition, args: Record<string,
  * those grants and no others.
  */
 export type OwnerFunctionAccess =
-  | { ok: true; grants: FunctionGrant[] }
+  | { ok: true; grants: FunctionGrant[]; canReadTables?: boolean }
   | { ok: false; message: string; code?: "artifact.catalog_unavailable"; status?: number };
 
 async function ownerFunctionAccess(
@@ -209,7 +210,10 @@ async function agentFunctionAccess(
   if (!attachment) {
     return { ok: false, message: `Agent ${agentId} does not attach function ${functionId}` };
   }
-  return { ok: true, grants: attachment.grants };
+  return {
+    ok: true, grants: attachment.grants,
+    canReadTables: grantedStageflowTools(parsed.value.tools.stageflow).includes("read_table"),
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -560,6 +564,13 @@ async function checkBinding(
         access.message,
         access.status ?? 400,
       ),
+      grants: [],
+    };
+  }
+  if (binding.table !== undefined && !access.canReadTables) {
+    return {
+      failure: bindingFailure("artifact.binding_not_granted", `manifest.bindings[${index}].table`,
+        "Table input requires a project agent with read_table access"),
       grants: [],
     };
   }

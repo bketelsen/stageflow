@@ -53,3 +53,13 @@ A fresh Incus VM passed typecheck, both builds and 108 focused tests offline. We
 In the repeat Qwen trial, both enabled agents had web chat off and no public URL. The new project published an empty report, then recorded log 99. Both agents used `demo/alpha#flaky-test` as suggested in the instructions. The original rows and report stayed unchanged.
 
 This demonstrates a client-driven transfer into an unused project. The checksums catch accidental changes. The Host validates individual requests, but it does not verify the package, reserve the destination or install both resources atomically.
+
+## Live overview trial
+
+We added the [overview](../../examples/frosty/README.md#open-a-live-overview) to a fresh project in an isolated Incus VM. Typecheck, both builds and 420 focused tests across 24 files passed offline. The Host test covered an empty backlog, a changed decision, a filtered query and a 201-row backlog. The overview marked the first 200 rows as a partial result. Removing Frosty’s table read grant blocked the next refresh and preserved the previous snapshot.
+
+With the guest reconnected, Qwen recorded two findings and deferred Alpha until the next release because the project was waiting for a new runner. Refreshing the console in Chromium showed one deferred and one open finding. The Deferred filter showed only Alpha. The CLI’s Open query returned only Beta.
+
+We then edited the attached function to throw. Refresh reported the error and kept the last good rows and timestamp. Restoring the function produced a fresh snapshot. The overview also refreshed and filtered with the guest network disconnected.
+
+The overview is read-only. Decisions still happen in chat. The example installs the view and function from the checkout separately from the shared folder.

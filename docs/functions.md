@@ -113,6 +113,8 @@ The Host fills `context` for you. It is a copy, so changing it cannot affect the
 | `log(...)` | Bounded diagnostic logging | same | same |
 | `signal` | `{ aborted }` cancellation flag | same | same |
 
+A [live artifact binding with table input](artifacts.md#project-table-input) can also supply `context.table` to a tool function. It is a copy of one page supplied by the Host for that binding. A direct tool call in chat gets no table. Keep viewer arguments in `context.input`.
+
 ### Files
 
 `context.artifacts` is the current attempt's artifacts folder. `context.workspace` is the checked-out workspace. Each has the same six calls, with paths relative to that root:

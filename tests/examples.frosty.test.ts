@@ -12,7 +12,7 @@ import { LOCAL_OWNER } from "../src/owner/ownerScope.js";
 import { resetGlobalStageflowHomeForTests } from "../src/project/globalHome.js";
 import { mcpCall } from "./helpers/mcpCall.js";
 
-it("shares Frosty's evolved schema while keeping the two installations independent", async () => {
+it("shares Frosty's evolved schema and refreshes the overview from the destination alone", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "sf-share-frosty-"));
   const source = path.join(dir, "source");
   const target = path.join(dir, "target");
@@ -95,7 +95,52 @@ it("shares Frosty's evolved schema while keeping the two installations independe
     expect(detail.definition.tools.builtin).toEqual([]);
     expect(detail.definition.model.id).toBe("local/target");
     expect(await table(target, "read_table")).toMatchObject({ columns: original.columns, rows: [] });
+    const key = "agent:frosty/overview";
+    const refresh = async () => {
+      const result = await mcpCall(host!.url, "refresh_artifact", { key, project_root: target });
+      expect(result.isError, JSON.stringify(result.raw)).toBe(false);
+      return result.payload;
+    };
+    expect(await share("overview", target)).toContain("overview");
+    expect((await refresh()).snapshots[0].value).toMatchObject({ total: 0, heading: "No findings yet" });
     await table(target, "write_table", { rows: [{ key: "private-row-alpha", set: { status: "open" } }] });
+    const report = await refresh();
+    expect(report.snapshots[0].value).toMatchObject({
+      open: 1, deferred: 0, total: 1, rows: [{ key: "private-row-alpha", status: "open" }],
+    });
+    await table(target, "write_table", {
+      rows: [{ key: "private-row-alpha", set: { status: "deferred", reason: "wait for release" } }],
+    });
+    const updated = await refresh();
+    expect(updated.snapshots[0].value).toMatchObject({
+      open: 0, deferred: 1, rows: [{ status: "deferred", reason: "wait for release" }],
+    });
+    const filtered = await fetch(host.url + "/api/artifacts/agent:frosty/overview/query?project_root=" + encodeURIComponent(target), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ binding_id: "findings", args: { status: "open" } }),
+    });
+    expect(await filtered.json()).toMatchObject({ snapshot: { value: { deferred: 1, rows: [] } } });
+
+    await table(target, "write_table", {
+      rows: Array.from({ length: 200 }, (_, i) => ({ key: `repo-${i}`, set: { status: "open" } })),
+    });
+    const partial = await refresh();
+    expect(partial.snapshots[0].value).toMatchObject({
+      total: 200, open: 199, deferred: 1, asOf: expect.stringContaining("First 200 findings only"),
+    });
+
+    const current = await agent(target);
+    const definition = parse(current.yaml);
+    definition.tools.stageflow = { groups: ["artifacts.write"] };
+    const saved = await fetch(host.url + "/api/agents/frosty/save?project_root=" + encodeURIComponent(target), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ definition, baseRevision: current.agent.revision }),
+    });
+    expect(saved.ok, await saved.text()).toBe(true);
+    await table(target, "write_table", { rows: [{ key: "private-row-alpha", set: { status: "open" } }] });
+    const denied = await refresh();
+    expect(denied.errors).toEqual([{ binding_id: "findings", code: "artifact.binding_not_granted" }]);
+    expect(denied.snapshots[0].value).toEqual(partial.snapshots[0].value);
     await expect(share("install", bundle, target)).rejects.toThrow("already has a findings table");
     expect((await table(source, "read_table")).rows).toEqual(original.rows);
     await appendFile(path.join(bundle, "findings.json"), " ");

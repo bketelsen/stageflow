@@ -569,7 +569,9 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
       policy: {
         ...uiPolicy(definition.ui, htmlSignal(options.htmlCardsAvailable)),
         canSave: agentHoldsSaveCard(definition) && options.sessionCards !== undefined && options.artifactStore !== undefined,
-        canPublish: grantedSf.has("save_artifact") ? { kinds: PUBLISH_KINDS } : false,
+        canPublish: grantedSf.has("save_artifact")
+          ? { kinds: PUBLISH_KINDS, tableInput: grantedSf.has("read_table") }
+          : false,
         ...(input.anonymousPublicTools ? { visitorSession: true } : {}),
       },
       budget,
