@@ -110,6 +110,37 @@ describe("agents HTTP API", () => {
     ]);
   });
 
+  it("records worker requests once, shows the exact project in the Inbox and executes no tool", async () => {
+    const { call, base } = await startHost();
+    const project = await mkdtemp(path.join(tmpdir(), "sf-requests-"));
+    dirs.push(project);
+    await call("POST", "/api/projects", { project_root: project });
+    const scope = "?project_root=" + encodeURIComponent(project);
+    const agentPath = "/api/agents/research_assistant";
+    const route = agentPath + "/external-approvals" + scope;
+    const input = { action: "publish_report", requestId: "job1", payload: { scope: "Quarterly results" } };
+    await call("POST", "/api/agents" + scope, { definition: definition() });
+    expect((await fetch(base + route, { method: "POST", body: JSON.stringify(input) })).status).toBe(401);
+    expect((await call("POST", route, input)).body.code).toBe("agent.disabled");
+    await call("POST", agentPath + "/enable" + scope);
+    expect((await call("POST", route, { ...input, action: "stageflow.write_table" })).status).toBe(422);
+    const [first, second] = await Promise.all([call("POST", route, input), call("POST", route, input)]);
+    expect(first.body.approval).toMatchObject({ tool: "external:publish_report", payload: input.payload, status: "pending" });
+    expect(second.body).toEqual(first.body);
+    expect((await call("POST", route, { ...input, payload: {} })).status).toBe(409);
+    expect((await call("GET", "/api/agents/approvals")).body.approvals).toHaveLength(0);
+    expect((await call("GET", "/api/agents/approvals?all_projects=true")).body.approvals)
+      .toMatchObject([{ id: first.body.approval.id, projectRoot: project }]);
+    const session = agentPath + "/sessions/" + first.body.approval.sessionId;
+    expect((await call("POST", session + "/approval/approve")).status).toBe(404);
+    const approved = await call("POST", session + "/approval/approve" + scope);
+    expect(approved.body.session).toMatchObject({ turns: [], pendingApproval: null, session: { status: "open" } });
+    expect((await call("POST", route, input)).body.approval).toMatchObject({ status: "approved", actor: { kind: "operator" } });
+    const next = await call("POST", route, { ...input, requestId: "job2" });
+    const denied = await call("POST", agentPath + "/sessions/" + next.body.approval.sessionId + "/approval/deny" + scope);
+    expect(denied.body.approval.status).toBe("denied");
+  });
+
   it("serves revision history, diffs and restore", async () => {
     const { call } = await startHost();
     await call("POST", "/api/agents", { definition: definition() });

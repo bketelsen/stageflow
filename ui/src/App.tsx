@@ -169,7 +169,7 @@ function ConsoleRoot() {
         onOpenRuns={() => go("/runs")}
         agentApprovals={agentApprovals}
         onAgentApprovalDecided={refreshAgentApprovals}
-        onOpenAgentSession={(agentId, sessionId) => go(agentSessionPath(agentId, sessionId))}
+        onOpenAgentSession={(agentId, sessionId, projectRoot) => go(agentSessionPath(agentId, sessionId, projectRoot))}
       />
     );
   } else if (route.name === "new") {

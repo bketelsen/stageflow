@@ -87,6 +87,8 @@ export type NeedsRow =
       approvalId: string;
       agentId: string;
       sessionId: string;
+      projectRoot?: string;
+      external: boolean;
       title: string;
       meta: string;
       since: string;
@@ -124,6 +126,8 @@ export function needsRows(runs: readonly RunSummary[], approvals: readonly Agent
       approvalId: approval.id,
       agentId: approval.agentId,
       sessionId: approval.sessionId,
+      projectRoot: approval.projectRoot,
+      external: approval.tool.startsWith("external:"),
       title: `${who} wants to use ${approval.tool}`,
       meta: `${detail ? `${detail} · ` : ""}waiting ${ageShort(item.at, now)}`,
       since: item.at,

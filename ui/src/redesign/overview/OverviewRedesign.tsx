@@ -116,7 +116,7 @@ export function OverviewRedesign() {
     setBusyKey(row.key);
     setActionError(null);
     agentsApi
-      .decide(row.agentId, row.sessionId, decision)
+      .decide(row.agentId, row.sessionId, decision, row.projectRoot)
       .then(() => refreshApprovals())
       .catch((error: unknown) => setActionError(error instanceof Error ? error.message : String(error)))
       .finally(() => setBusyKey(null));

@@ -104,7 +104,7 @@ export function useAgentApprovalNotifications(enabled: boolean): void {
     let stopped = false;
     const poll = async () => {
       try {
-        const approvals = await agentsApi.pendingApprovals();
+        const approvals = await agentsApi.pendingApprovals(true);
         if (stopped) return;
         const { emit, nextSeen } = diffNewIds(approvals, seenRef.current);
         seenRef.current = nextSeen;

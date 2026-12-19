@@ -8,16 +8,16 @@ Frosty helps an operator decide what matters across repositories, understand why
 | --- | --- | --- |
 | 1 | Remember findings across chats, revise reports, schedule refreshes and restore data | Working |
 | 2 | Observe GitHub activity and flag repositories needing attention | Working for watched repositories |
-| 3 | Implement approved specs, verify, correct, independently review and publish | Working pilot. A workstation operator dispatches the work. Humans merge. |
+| 3 | Implement approved specs, verify, correct, independently review and publish | The workstation worker follows approval through publication and CI. Humans merge. |
 | 4 | Explain repository purpose, overlapping groups, relationships, goals and decisions | [Live and advisory](../../examples/frosty/README.md#give-frosty-portfolio-context). Tested impact analysis and product direction in fresh chats. |
 | 5 | Discover and recommend work in context | [Working in chat](../../examples/frosty/README.md#ask-what-to-investigate-this-week). Uses sampled activity, deferrals, goals and [screened issue text](../../examples/frosty/README.md#read-issue-titles-and-bodies). Read-only Research covers flagged and unclassified issues. |
 | 6 | Plan by initiative, milestone and outcome | [First proposal saved](../../examples/frosty/README.md#plan-by-outcome). A fresh chat distinguished missing evidence from CI and merge status. Capacity and evidence reviews are advisory. Reassess real outcomes after delivery. |
-| 7 | Make the dashboard and conversation actionable | [Daily review](../../examples/frosty/README.md#set-up-a-daily-review) opens editable chat drafts for direction, evidence, alerts and delivery. Next step is dispatch. Choose models per task or batch in chat, preview the exact plan, approve and dispatch from Stageflow. |
+| 7 | Make the dashboard and conversation actionable | [Daily review](../../examples/frosty/README.md#set-up-a-daily-review) opens editable chat drafts for direction, evidence, alerts and delivery. [Dispatch](../../examples/frosty/README.md#dispatch-a-batch-from-chat) accepts per-task model choices, shows an exact batch in Inbox and records results. |
 | 8 | Share the application and generalize routines | Package definitions, preserve local edits on update and keep operational data and grants local. |
 
 ## Where to resume
 
-The live project has a portfolio, an explicit watch roster scoped to the original 40 repositories and a delivery pilot. Check those separately. A repository can matter to a decision even if the operator never intends to run a delivery there. The example installer starts empty. Local model choices, batch launcher and publisher setup belong to the installation.
+The live project has a portfolio, an explicit watch roster scoped to the original 40 repositories and one serial delivery worker. Archived records remain historical. Check those separately. A repository can matter to a decision even if the operator never intends to run a delivery there. The example installer starts empty. Local model choices, batch launcher and publisher setup belong to the installation.
 
 The inventory and scoped notes are a historical starting point. Reconcile stale assessments in conversation. Keep evidence, aspirations, open questions and accepted decisions distinct. Explain a risk or suggest a better next step without turning context into a veto. Leave room for three in-scope corrections, alternative fixes, rebuttal and questions.
 

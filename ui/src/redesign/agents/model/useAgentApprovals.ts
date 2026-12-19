@@ -10,15 +10,17 @@ export function useAgentApprovals(): { approvals: AgentApprovalItem[]; refresh: 
   const names = useRef(new Map<string, string>());
   const live = useRef(true);
 
+  const nameKey = (a: AgentApprovalItem) => JSON.stringify([a.projectRoot, a.agentId]);
   const load = useCallback(async () => {
     try {
-      const pending = await agentsApi.pendingApprovals();
-      if (pending.some((item) => !names.current.has(item.agentId))) {
-        const agents = await agentsApi.list().catch(() => []);
-        for (const agent of agents) names.current.set(agent.id, agent.name);
+      const pending = await agentsApi.pendingApprovals(true);
+      const missing = pending.filter((item) => !names.current.has(nameKey(item)));
+      for (const projectRoot of new Set(missing.map(item => item.projectRoot))) {
+        const agents = await (projectRoot ? agentsApi.listIn(projectRoot) : agentsApi.list()).catch(() => []);
+        for (const agent of agents) names.current.set(JSON.stringify([projectRoot, agent.id]), agent.name);
       }
       if (live.current) {
-        setApprovals(pending.map((item) => ({ ...item, ...(names.current.has(item.agentId) ? { agentName: names.current.get(item.agentId)! } : {}) })));
+        setApprovals(pending.map((item) => ({ ...item, ...(names.current.has(nameKey(item)) ? { agentName: names.current.get(nameKey(item))! } : {}) })));
       }
     } catch {
       // Keep what is on screen; the next poll retries.

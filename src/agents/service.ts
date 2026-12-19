@@ -1165,46 +1165,55 @@ export class AgentService {
     input: { source: string; sourceRef?: string | null; threadKey?: string | null; title?: string | null; eval?: EvalSessionOverrides },
   ): Promise<AgentSession> {
     if (input.eval && input.source !== EVAL_SESSION_SOURCE) throw new AgentError("agent.invalid", "Eval overrides need an eval session");
-    return this.exclusive(projectRoot, async () => {
-      await this.sync(projectRoot);
-      const isEval = input.source === EVAL_SESSION_SOURCE;
-      const projectKey = agentProjectKey(projectRoot);
-      const row = await this.store.getDefinition(this.owner(), projectKey, agentId);
-      if (row && row.issues.length > 0) {
-        throw new AgentError("agent.invalid", "Fix the agent definition before opening a session", row.issues);
-      }
-      const { revision: current } = await this.currentRevision(projectRoot, agentId);
-      let revision = await this.entryRevisionOf(projectRoot, current, entryOfSource(input.source));
-      if (input.eval?.revision !== undefined && input.eval.revision !== current.revision) {
-        const pinned = await this.store.getRevision(this.owner(), agentProjectKey(projectRoot), agentId, input.eval.revision);
-        if (!pinned) throw new AgentError("agent.revision_not_found");
-        revision = pinned;
-      }
-      // Whether the agent is on is the current revision's call, whatever revision an entry point pins.
-      if (!isEval && !current.definition.enabled) throw new AgentError("agent.disabled");
-      const now = this.iso();
-      const session: AgentSession = {
-        id: id("ses"),
-        agentId,
-        revision: revision.revision,
-        currentRevisionAtOpen: current.revision,
-        backend: revision.definition.model.backend,
-        status: "open",
-        source: input.source,
-        sourceRef: input.sourceRef ?? null,
-        threadKey: input.threadKey ?? null,
-        title: input.title ?? null,
-        createdAt: now,
-        updatedAt: now,
-      };
-      await this.store.insertSession(this.owner(), agentProjectKey(projectRoot), session);
-      if (isEval) this.evalOverrides.set(session.id, input.eval ?? {});
-      const functionIds = chatFunctionAttachments(revision.definition).map((item) => item.id);
-      if (functionIds.length > 0 && this.functions) {
-        await this.functions.pinSession(projectRoot, session.id, functionIds);
-      }
-      return session;
-    });
+    return this.exclusive(projectRoot, () => this.openSessionUnlocked(projectRoot, agentId, input));
+  }
+
+  private async openSessionUnlocked(
+    projectRoot: string,
+    agentId: string,
+    input: Parameters<AgentService["openSession"]>[2],
+  ): Promise<AgentSession> {
+    await this.sync(projectRoot);
+    const isEval = input.source === EVAL_SESSION_SOURCE;
+    const projectKey = agentProjectKey(projectRoot);
+    const row = await this.store.getDefinition(this.owner(), projectKey, agentId);
+    if (row && row.issues.length > 0) {
+      throw new AgentError("agent.invalid", "Fix the agent definition before opening a session", row.issues);
+    }
+    const { revision: current } = await this.currentRevision(projectRoot, agentId);
+    let revision = await this.entryRevisionOf(projectRoot, current, entryOfSource(input.source));
+    if (input.eval?.revision !== undefined && input.eval.revision !== current.revision) {
+      const pinned = await this.store.getRevision(this.owner(), agentProjectKey(projectRoot), agentId, input.eval.revision);
+      if (!pinned) throw new AgentError("agent.revision_not_found");
+      revision = pinned;
+    }
+    // Whether the agent is on is the current revision's call, whatever revision an entry point pins.
+    if (!isEval && !current.definition.enabled) throw new AgentError("agent.disabled");
+    if (input.source === "external" && !canApprove(revision.definition, { kind: "operator" })) {
+      throw new AgentError("agent.approval_forbidden");
+    }
+    const now = this.iso();
+    const session: AgentSession = {
+      id: id("ses"),
+      agentId,
+      revision: revision.revision,
+      currentRevisionAtOpen: current.revision,
+      backend: revision.definition.model.backend,
+      status: "open",
+      source: input.source,
+      sourceRef: input.sourceRef ?? null,
+      threadKey: input.threadKey ?? null,
+      title: input.title ?? null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await this.store.insertSession(this.owner(), agentProjectKey(projectRoot), session);
+    if (isEval) this.evalOverrides.set(session.id, input.eval ?? {});
+    const functionIds = chatFunctionAttachments(revision.definition).map((item) => item.id);
+    if (functionIds.length > 0 && this.functions) {
+      await this.functions.pinSession(projectRoot, session.id, functionIds);
+    }
+    return session;
   }
 
   /** Id of the session's pending approval, if a turn is waiting on a person. */
@@ -1600,6 +1609,40 @@ export class AgentService {
     await this.lifecycle.expireDue();
   }
 
+  /** An operator-connected worker owns execution. A dedicated session keeps the decision independent of chat turns. */
+  async requestExternalApproval(
+    projectRoot: string,
+    agentId: string,
+    action: string,
+    requestId: string,
+    payload: Record<string, unknown>,
+  ): Promise<AgentApproval> {
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(action) || !/^[a-zA-Z0-9._-]{1,128}$/.test(requestId)) {
+      throw new AgentError("agent.invalid", "Invalid external action or request id");
+    }
+    return this.exclusive(projectRoot, async () => {
+      await this.expireApprovals();
+      const tool = "external:" + action;
+      const payloadHash = hashApprovalPayload({ tool, requestId, payload });
+      const [prior] = await this.listSessionsForRef(projectRoot, agentId, "external", requestId, 1);
+      if (prior) {
+        if (prior.threadKey !== "external:" + payloadHash) throw new AgentError("agent.conflict", "Request id already used");
+        const approval = (await this.store.listApprovals(this.owner(), prior.id)).find(a => a.tool === tool);
+        if (approval) return approval;
+        // A restart can leave just the session. Only finish the same request on an unused session.
+        if (prior.status !== "open" || (await this.store.listTurns(this.owner(), prior.id)).length) throw new AgentError("agent.session_busy");
+        await this.sync(projectRoot);
+        if (!(await this.currentRevision(projectRoot, agentId)).revision.definition.enabled) throw new AgentError("agent.disabled");
+      }
+      const session = prior ?? await this.openSessionUnlocked(projectRoot, agentId, {
+        source: "external", sourceRef: requestId, threadKey: "external:" + payloadHash, title: "Approve " + action.replaceAll("_", " "),
+      });
+      const definition = await this.effectiveDefinition(projectRoot, session);
+      if (!canApprove(definition, { kind: "operator" })) throw new AgentError("agent.approval_forbidden");
+      return this.recordApproval(session.id, { tool, payload }, payloadHash, definition);
+    });
+  }
+
   async requestApproval(
     projectRoot: string,
     sessionId: string,
@@ -1626,24 +1669,33 @@ export class AgentService {
           if (existing.tool !== input.tool || existing.payloadHash !== payloadHash) throw new AgentError("agent.session_busy", "Another approval is already pending on this session");
           return existing;
         }
-        const now = this.now();
-        const approval: AgentApproval = {
-          id: id("appr"),
-          sessionId,
-          turnId: input.turnId ?? null,
-          tool: input.tool,
-          payload: input.payload,
-          payloadHash,
-          status: "pending",
-          createdAt: now.toISOString(),
-          expiresAt: new Date(now.getTime() + definition.approvals.timeout_minutes * 60_000).toISOString(),
-          decidedAt: null,
-          actor: null,
-        };
-        await this.store.recordApprovalWait(this.owner(), approval);
-        return approval;
+        return this.recordApproval(sessionId, input, payloadHash, definition);
       }),
     );
+  }
+
+  private async recordApproval(
+    sessionId: string,
+    input: { tool: string; payload: Record<string, unknown>; turnId?: string | null },
+    payloadHash: string,
+    definition: AgentDefinition,
+  ): Promise<AgentApproval> {
+    const now = this.now();
+    const approval: AgentApproval = {
+      id: id("appr"),
+      sessionId,
+      turnId: input.turnId ?? null,
+      tool: input.tool,
+      payload: input.payload,
+      payloadHash,
+      status: "pending",
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + definition.approvals.timeout_minutes * 60_000).toISOString(),
+      decidedAt: null,
+      actor: null,
+    };
+    await this.store.recordApprovalWait(this.owner(), approval);
+    return approval;
   }
 
   async decideApproval(
@@ -1661,6 +1713,7 @@ export class AgentService {
         if (!canApprove(definition, actor)) throw new AgentError("agent.approval_forbidden");
         const pending = await this.store.getPendingApproval(this.owner(), sessionId);
         if (!pending) throw new AgentError("agent.approval_not_pending");
+        if (pending.tool.startsWith("external:") && actor.kind !== "operator") throw new AgentError("agent.approval_forbidden");
         if (Date.parse(pending.expiresAt) <= this.now().getTime()) {
           await this.expireApprovals();
           throw new AgentError("agent.approval_expired");

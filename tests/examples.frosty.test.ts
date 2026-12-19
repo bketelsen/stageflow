@@ -1565,3 +1565,111 @@ it("collects private repos only by explicit visibility and keeps cross-owner rea
     await close();
   }
 });
+
+it("dispatches only the operator-approved batch and resumes without repeating finished work", async () => {
+  const stages: StageRunInput[] = [];
+  const backend = scriptedFakeAgent([{}, { verdict: "approve" }, {}, { verdict: "approve" }].map(payload => ({
+    type: "emit" as const, envelope: { status: "success", payload, summary: "Fixed README.", artifacts: [] },
+  })));
+  const open = backend.openStage.bind(backend);
+  backend.openStage = input => {
+    if (stages.length % 2 === 0) writeFileSync(path.join(input.roots.cwd, "README"), "fixed\n");
+    stages.push(input);
+    return open(input);
+  };
+  const { host, source, target, table, close, sample, share } = await setup(backend);
+  const repo = await initTempGitRepo();
+  const git = async (...args: string[]) => (await promisify(execFile)("git", args)).stdout.trim();
+  const scope = "?project_root=" + encodeURIComponent(target);
+  const base = host.url + "/api/agents/frosty";
+  const tick = () => promisify(execFile)(process.execPath, ["examples/frosty/operator.mjs", "tick"], {
+    env: { ...process.env, FROSTY_HOME: source, PATH: source + ":" + process.env.PATH,
+      GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url." + repo.root + ".insteadOf", GIT_CONFIG_VALUE_0: "git@github.com:demo/app.git" },
+  });
+  const set = (name: string, key: string, values: Record<string, string>) =>
+    table(target, "write_table", { table: name, rows: [{ key, set: values }] });
+  const requests = async () => (await table(target, "read_table", { table: "delivery_requests" })).rows;
+  const submit = (key: string) => set("delivery_requests", key, { drafts: "first second", mode: "dry-run", status: "requested" });
+  const decide = async (session: string, decision: string) => {
+    const res = await fetch(base + "/sessions/" + session + "/approval/" + decision + scope, { method: "POST" });
+    expect(res.ok).toBe(true);
+  };
+  try {
+    await git("-C", repo.root, "branch", "-M", "main");
+    await git("clone", "--bare", repo.root, path.join(source, "sources/demo/app.git"));
+    await git("clone", repo.root, path.join(source, "app"));
+    await git("-C", repo.root, "commit", "--allow-empty", "-m", "advance main");
+    await writeFile(path.join(source, "incus"), '#!/bin/sh\nshift 8\nexec "$@"\n', { mode: 0o700 });
+    await writeFile(path.join(source, "targets.json"), JSON.stringify([{ repo: "demo/app", branch: "main", check: "grep -q fixed README" }]));
+    await writeFile(path.join(source, "operator.json"), JSON.stringify({
+      vm: "test", user: "test", project: target, base: host.url, localUrl: host.url, tokenFile: "/dev/null",
+      node: process.execPath, helper: path.resolve("examples/frosty/delivery.mjs"), sources: source,
+      models: { standard: "local/test", flash: "other/flash", independent: "review/test" }, coder: "standard", reviewer: "independent",
+    }));
+    await share("sample", sample);
+    await share("install", sample, target, "local/test");
+    await share("daily", target);
+    await fetch(base + "/enable" + scope, { method: "POST" });
+    await tick();
+    await set("delivery_specs", "first", { repo: "demo/app", spec: "Fix README." });
+    await set("delivery_specs", "second", { repo: "demo/app", spec: "Fix separately.", coder: "flash" });
+    await submit("a");
+    await tick();
+    const first = (await requests())[0].values;
+    expect(first.status).toBe("pending");
+    await tick();
+    expect((await requests())[0].values.session).toBe(first.session);
+    const pending = (await (await fetch(base + "/sessions/" + first.session + scope)).json()).pendingApproval;
+    expect(pending.payload.plans).toMatchObject([
+      { key: "first", model: "local/test", spec: "Fix README.", base: await git("-C", repo.root, "rev-parse", "HEAD") },
+      { key: "second", model: "other/flash", review_model: "review/test" },
+    ]);
+    await decide(first.session, "deny");
+    await tick();
+    expect((await requests())[0].values.status).toBe("denied");
+    await submit("b");
+    await tick();
+    await decide((await requests())[1].values.session, "approve");
+    await set("delivery_specs", "second", { spec: "Changed." });
+    await expect(tick()).rejects.toThrow(/Plan changed/);
+    expect(stages).toHaveLength(0);
+    await submit("c");
+    await tick();
+    await decide((await requests())[2].values.session, "approve");
+    await tick();
+    expect(stages).toHaveLength(4);
+    expect((await requests())[2].values.status).toBe("finished");
+    await set("delivery_requests", "c", { status: "running" });
+    await tick();
+    expect(stages).toHaveLength(4);
+    expect((await table(target, "read_table", { table: "delivery_history" })).rows).toMatchObject([
+      { values: { status: "dry run approved" } }, { values: { status: "dry run approved" } },
+    ]);
+  } finally {
+    await repo.cleanup();
+    await close();
+  }
+}, 60_000);
+
+it("resumes a failed publisher only on explicit retry of the same approved request", async () => {
+  const { processRequest } = await import("../examples/frosty/dispatch.mjs");
+  const { digest } = await import("../examples/frosty/delivery.mjs");
+  const project = "/project";
+  const plan = { key: "fix", mode: "draft-pr", project_root: project, review_model: "other/test" };
+  const values = { mode: plan.mode, drafts: plan.key, status: "requested" };
+  let saved: unknown;
+  const ops = {
+    project, load: () => saved, save: (_: string, data: unknown) => { saved = data; },
+    preview: vi.fn(() => [{ plan, approval: digest(plan) }]),
+    ask: vi.fn(({ payload }) => ({ tool: "external:publish_pull_requests", payload, status: "approved", actor: { kind: "operator" } })),
+    progress: vi.fn(), run: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
+  };
+  await expect(processRequest("job", values, ops)).resolves.toMatchObject({ status: "inspect history" });
+  await expect(processRequest("job", values, ops)).resolves.toMatchObject({ status: "inspect history" });
+  expect(ops.run).toHaveBeenCalledTimes(1);
+  await expect(processRequest("job", { ...values, drafts: "other" }, ops)).rejects.toThrow("new request key");
+  await expect(processRequest("job", { ...values, status: "retry" }, ops)).resolves.toMatchObject({ status: "finished" });
+  expect(ops.run).toHaveBeenCalledTimes(2);
+  expect(ops.ask.mock.calls[0]).toEqual(ops.ask.mock.calls[1]);
+  expect(ops.preview).toHaveBeenCalledTimes(1);
+});

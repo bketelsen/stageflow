@@ -52,7 +52,7 @@ export function InboxPage({
   onOpenRuns?: () => void;
   agentApprovals?: AgentApprovalItem[];
   onAgentApprovalDecided?: () => void;
-  onOpenAgentSession?: (agentId: string, sessionId: string) => void;
+  onOpenAgentSession?: (agentId: string, sessionId: string, projectRoot?: string) => void;
 }) {
   const catalog = useRunCatalogHandle();
   const { snapshot, error, loading } = useRunCatalog();
@@ -280,7 +280,7 @@ export function InboxPage({
         handler: (e) => {
           e.preventDefault();
           if (selectedRun) onOpen(selectedRun.run_id);
-          else if (selectedApproval) onOpenAgentSession?.(selectedApproval.agentId, selectedApproval.sessionId);
+          else if (selectedApproval) onOpenAgentSession?.(selectedApproval.agentId, selectedApproval.sessionId, selectedApproval.projectRoot);
         },
       },
     ],
@@ -353,7 +353,7 @@ export function InboxPage({
                 selectionIndexRef.current = selectedIndex >= 0 ? selectedIndex : 0;
                 onAgentApprovalDecided?.();
               }}
-              onOpenSession={(agentId, sessionId) => onOpenAgentSession?.(agentId, sessionId)}
+              onOpenSession={(agentId, sessionId) => onOpenAgentSession?.(agentId, sessionId, selectedApproval.projectRoot)}
               onRegisterHotkeys={setGateHotkeys}
             />
           ) : null}

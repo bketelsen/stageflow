@@ -38,7 +38,7 @@ export function AgentApprovalFocusPane({
     setDeciding(true);
     setError(null);
     try {
-      await agentsApi.decide(approval.agentId, approval.sessionId, decision);
+      await agentsApi.decide(approval.agentId, approval.sessionId, decision, approval.projectRoot);
       showToast(decision === "approve" ? `Approved · ${approval.tool}` : `Denied · ${approval.tool}`);
       onDecided();
     } catch (err) {
@@ -70,7 +70,7 @@ export function AgentApprovalFocusPane({
         <div className="flex items-center justify-between gap-3">
           <div className={`flex min-w-0 items-center gap-2 ${MONO} text-xs text-[var(--sf-text-3)]`}>
             <LuBot aria-hidden className="size-3.5 shrink-0" />
-            <span className="truncate">Agent · {agent}</span>
+            <span className="truncate">Agent · {agent} {approval.projectRoot ? "· " + approval.projectRoot : ""}</span>
             <span aria-hidden="true">·</span>
             <span className="truncate">approval</span>
           </div>
@@ -86,8 +86,9 @@ export function AgentApprovalFocusPane({
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-8 py-7">
         <div className="rounded-lg border border-[var(--sf-hairline)] bg-[var(--sf-panel)] p-3.5 text-[13px] leading-normal text-[var(--sf-text-2)]">
-          <span className="font-medium text-[var(--sf-text-1)]">Why this needs you.</span> {approval.tool} is marked ask-first in {agent}’s
-          configuration, so the session is paused until someone decides.
+          {approval.tool.startsWith("external:")
+            ? "An external worker is waiting for your decision. Review the target and the full request. Approval lets the worker proceed."
+            : <>{approval.tool} is marked ask-first in {agent}’s configuration, so the session is paused until someone decides.</>}
         </div>
         <div className="flex flex-col gap-1.5">
           <span className={`${MONO} text-[10px] uppercase tracking-[0.5px] text-[var(--sf-text-3)]`}>What will run</span>

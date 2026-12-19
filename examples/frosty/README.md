@@ -188,6 +188,38 @@ Run `systemctl --user daemon-reload` and `systemctl --user enable --now frosty-w
 - Read `last_pass` on the `worker` row to see when the most recent pass finished, even with all watches paused or a repository error. A disabled agent skips the pass and logs why. A stale timestamp can also mean the Host was unreachable. Check the journal before assuming the timer stopped.
 - Read `last_success`, `next_due`, `attention` and `error` together. On fetch failure the old snapshot remains, other repositories continue and the process exits unsuccessfully. The next tick retries. If the Host itself is unavailable, check the service log. Ask Frosty to pause a watch to stop future checks. The worker never changes `findings`.
 
+## Dispatch a batch from chat
+
+Ask Frosty to draft independent changes, one short space-free key per PR. Include the desired outcome, scope and acceptance evidence. Try “Submit these two tasks as a rehearsal. Use flash for the first and keep the default reviewer.” A draft alone never starts a delivery. When you're ready to publish, request a **new** batch in draft-pr mode.
+
+1. Frosty saves the complete specs, owner/name and per-task model choices in `delivery_specs`. It places space-separated keys in one `delivery_requests` row with a new key, `mode` set to `dry-run` or `draft-pr`, and `status` set to `requested`.
+2. The [operator worker](operator.mjs) refreshes each source from the configured GitHub branch. It sends a preview to the Stageflow **Inbox**. Review every spec, base commit, check, model, review model, publication target and pipeline hash. Deny a wrong plan and ask for a new request. The [external approval API](../../docs/agent-api.md#sessions-and-approvals) records the decision. Changing a table cannot approve work.
+3. Approval lets the worker dispatch the exact batch. It checks unfinished plans again before starting. One worker runs tasks serially. Each starts at the previewed base. Split dependent work into later batches. Follow Runs and answer questions in the Inbox. A failure on one task leaves the others free to proceed. Read `delivery_history` or refresh the daily view for receipts.
+4. Dry runs stop after independent review. Publication uses the [trusted publisher](#hand-a-reviewed-commit-to-the-draft-pr-publisher). Check the privileges of workflows triggered by pushes, PR creation and ready-for-review. Review the current diff and CI before merging. Humans merge.
+
+### Configure the operator
+
+Use a trusted Linux workstation with Node 24, Git, gh, flock and Incus access to the Host VM. Configure SSH and gh for the publisher there. Install the same version of the examples and dependencies in both places. Install the [daily view](#set-up-a-daily-review) first. Keep the operator folder private, outside source control. Set `FROSTY_HOME` to that path (default `~/.local/share/frosty`). Put the local roster in `targets.json` and connection settings in `operator.json`. Here is a sample configuration.
+
+```json
+{
+  "base": "https://host.example.org", "localUrl": "http://127.0.0.1:3847",
+  "vm": "stageflow-vm", "user": "stageflow", "project": "/srv/project",
+  "tokenFile": "/var/lib/stageflow/control-token", "sources": "/srv/sources",
+  "node": "/usr/bin/node", "helper": "/opt/stageflow/examples/frosty/delivery.mjs",
+  "models": {"standard": "provider/coder", "flash": "other/fast", "independent": "reviewer/model"},
+  "coder": "standard", "reviewer": "independent"
+}
+```
+
+For each target, provision a bare clone under `$FROSTY_HOME/sources/OWNER/NAME.git` on the workstation and a clean working clone under `/srv/sources/NAME` on the VM on the configured branch. Use unique checkout names. Preview fetches via workstation SSH, transfers a bundle and fast-forwards the VM clone. The worker never sends the GitHub credential to the VM. The VM service account must be able to run the check in a fresh checkout, including setup. Keep check commands free of secrets. The operator's local file supplies the check. The dashboard copy is informational.
+
+Link the [launcher](frosty) to a directory on PATH. Use it for all invocations so manual and timed starts share a lock. Run `frosty tick` once to initialize the request table. Run it every minute in a persistent user service with access to the same tools, keyring and SSH agent. Allow long runs and questions. Exit 75 means another command holds the lock. The worker needs the workstation online. Disabling Frosty stops new starts. Do not run a second dispatcher.
+
+- Use `frosty list` for drafts and history. The manual alternative is `frosty preview [--dry-run] KEY...` followed by `frosty run DIGEST` after reviewing the complete preview. Running with a digest is an explicit local approval.
+- Keep `plans/` and the VM run folders. Interrupted ticks follow saved jobs. A lost approval response can be re-read under the same request ID. After inspecting a temporary failure, set that request’s status to `retry` to resume with the original decision and receipts. A mismatched plan needs a fresh request. A denial or expiration stays final. Inspect ambiguous starts in Runs before intervening. A `finished` request can have a draft PR awaiting checks. Follow the recorded URL.
+- The existing correction budget covers review, test changes and alternate approaches. Ask for more scope when needed. Membership, milestones, screening and prior baseline results impose no delivery gates.
+
 ## Try a delivery without publishing
 
 This local pilot starts a real Stageflow implementation stage. The basic command stops at a checked working tree. Add [independent review](#add-independent-review) for a verdict on an exact local commit. Neither mode publishes or merges.

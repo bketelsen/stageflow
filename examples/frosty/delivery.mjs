@@ -272,10 +272,10 @@ export async function writeHandoff(plan, result, extra = {}) {
   return handoff;
 }
 
-export async function withHost(action) {
+export async function withHost(action, {
+  token = process.env.STAGEFLOW_CONTROL_TOKEN, base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847",
+} = {}) {
   const client = new Client({ name: "frosty-delivery", version: "1" });
-  const token = process.env.STAGEFLOW_CONTROL_TOKEN;
-  const base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847";
   async function call(name, args) {
     const result = await client.callTool({ name, arguments: args });
     if (result.isError) {
