@@ -10,7 +10,7 @@ const { positionals, values } = parseArgs({
   options: { "with-overview": { type: "boolean" }, replace: { type: "boolean" } },
 });
 const [action, first, second, model] = positionals;
-const [folder, project] = action === "overview" ? [second, first] : [first, second];
+const [folder, project] = ["overview", "readers"].includes(action) ? [second, first] : [first, second];
 const base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847";
 const token = process.env.STAGEFLOW_CONTROL_TOKEN;
 const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -167,13 +167,62 @@ async function overview(call) {
   console.log(saved.url);
 }
 
+async function readers() {
+  const current = await request("agents/frosty");
+  const fixture = async (file) => parse(await readFile(new URL(file, import.meta.url), "utf8"));
+  const reader = await fixture("read_issue.function.yaml");
+  const research = await fixture("frosty_research.agent.yaml");
+  const { functions } = await request("functions");
+  const { agents } = await request("agents");
+  const definition = parse(current.yaml);
+  const attachment = {
+    id: reader.id, grants: [{ id: "file_workspace_frosty_issues_cleared", root: "workspace", path: ".frosty-issues/cleared" }],
+  };
+  const previous = definition.tools?.functions?.find(f => f.id === reader.id);
+  if (previous && !isDeepStrictEqual(previous, attachment)) throw new Error("Review the local read_issue attachment.");
+  const installed = agents.some(a => a.id === research.id);
+  if (installed) {
+    const existing = await request("agents/" + research.id);
+    const { model, enabled, web_chat, ...local } = parse(existing.yaml);
+    const { web_chat: off, ...expected } = research;
+    if (existing.definition.web_chat.enabled || !isDeepStrictEqual(local, expected)) {
+      throw new Error("Review the local Frosty Research definition.");
+    }
+  }
+  for (const fn of [reader, {
+    ...reader, id: "research_issue", tool_name: "research_issue", name: "Research a watched GitHub issue",
+    source: reader.source.replaceAll(".frosty-issues/cleared", ".frosty-issues/research"),
+  }]) {
+    if (functions.some(f => f.id === fn.id)) {
+      const existing = await request("functions/" + fn.id);
+      const { capabilities, bindings, ...local } = existing.definition;
+      if (!isDeepStrictEqual(local, { timeout_ms: 5000, ...fn })) throw new Error("Review the local " + fn.id + " function.");
+    } else {
+      await request("functions", { definition: fn });
+    }
+  }
+  const probe = await request("functions/read_issue/test", {
+    real: true, input: { input: { key: "frostyard/probe:0", ref: "probe", snapshot: "probe" } },
+  });
+  if (!probe.ok && probe.code !== "not_found") throw new Error("Issue cache inaccessible (" + probe.code + "). Use a project outside Stageflow home and check Host file access.");
+  if (!installed) await request("agents", { definition: { ...research, model: definition.model } });
+  if (!previous) {
+    definition.tools ??= {};
+    definition.tools.functions ??= [];
+    definition.tools.functions.push(attachment);
+    await request("agents/frosty/save", { definition, baseRevision: current.agent.revision });
+  }
+  console.log("Attached read_issue to Frosty. Review and enable Frosty Research separately.");
+}
+
 async function main() {
-  const counts = { sample: [2], inspect: [2], export: [3], install: [3, 4], overview: [2, 3], activate: [3] };
+  const counts = { readers: [2], sample: [2], inspect: [2], export: [3], install: [3, 4], overview: [2, 3], activate: [3] };
   if (!Object.hasOwn(counts, action) || !counts[action].includes(positionals.length) ||
       positionals.some((value) => !value.trim()) || (values["with-overview"] && action !== "export") ||
       (values.replace && action !== "activate" && action !== "overview")) {
-    throw new Error("Use sample DIR, inspect DIR, export DIR PROJECT [--with-overview], install DIR PROJECT [MODEL], activate DIR PROJECT [--replace] or overview PROJECT [--replace].");
+    throw new Error("Use sample DIR, readers PROJECT, inspect DIR, export DIR PROJECT [--with-overview], install DIR PROJECT [MODEL], activate DIR PROJECT [--replace] or overview PROJECT [--replace].");
   }
+  if (action === "readers") return readers();
   if (action === "sample") {
     const fixture = new URL("../../tests/fixtures/agents/frosty.agent.yaml", import.meta.url);
     return pack(parse(await readFile(fixture, "utf8")), { evidence: "string", status: "string" });
