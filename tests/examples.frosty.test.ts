@@ -1173,7 +1173,8 @@ it.each(["direct", "fork", "screenshots"])("publishes the reviewed commit and re
   const cli = async (name: string, args: string[]) => JSON.parse((await promisify(execFile)(process.execPath,
     ["examples/frosty/" + name + ".mjs", ...args], { env })).stdout);
   const check = fork ? "grep -q fixed README" : "grep -q fixed README && { test ! -f unrelated || grep -q again README; }";
-  const args = [target, repo.root, "fix", "--model", "local/test", "--check", check, "--review-model", "other/test"];
+  const key = recovery ? "installer-snapshot-evidence" : "fix";
+  const args = [target, repo.root, key, "--model", "local/test", "--check", check, "--review-model", "other/test"];
   const draft = [...args, "--publish-to", "example/ice", "--base-branch", "main", "--public-summary", "Update the examples.",
     ...(fork ? ["--fork", "bot/ice-fork", "--draft-only"] : [])];
   try {
@@ -1236,7 +1237,7 @@ else if (route === 'repos/example/ice/pulls/7') {
 } else process.exit(3)
 `, { mode: 0o755 });
     await table(target, "write_table", {
-      table: "delivery_specs", columns: { spec: "string" }, rows: [{ key: "fix", set: { spec: "Fix README. Add an example workflow." } }],
+      table: "delivery_specs", columns: { spec: "string" }, rows: [{ key, set: { spec: "Fix README. Add an example workflow." } }],
     });
     const dry = await cli("delivery", args);
     const { plan } = await cli("delivery", draft);
@@ -1263,7 +1264,7 @@ else if (route === 'repos/example/ice/pulls/7') {
       expect(exhausted.verdict).toBe("changes_requested");
       expect(stages).toHaveLength(8);
       await git("commit", "--allow-empty", "-m", "source moved");
-      await table(target, "write_table", { table: "delivery_specs", rows: [{ key: "fix", set: { spec: "Next change" } }] });
+      await table(target, "write_table", { table: "delivery_specs", rows: [{ key, set: { spec: "Next change" } }] });
     }
     const result = recovery ? await recover() : await cli("delivery", start);
     const publish = (digest = approval) => cli("publish", [result.handoff, "--approve", digest]);
@@ -1280,6 +1281,9 @@ else if (route === 'repos/example/ice/pulls/7') {
         candidate: result.reviewed_commit, attempt: 1,
       });
       expect(stages.at(-1)?.task.input?.publication).toContain("Never request a correction");
+      const first = await fetch(host.url + "/api/runs/" + packet.runs[0].implementation + "/export").then(r => r.json());
+      expect(first.run_manifest.task.body).toContain("[redacted]");
+      expect(first.run_manifest.task.body).not.toContain(key);
       const last = packet.runs.at(-1);
       const fresh = last.publication_review;
       last.publication_review = last.review;

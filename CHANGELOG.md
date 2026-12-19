@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Frosty verifies the original task checksum when the Host masks a long draft key in an exported run. A masked key no longer blocks an approved delivery.
 - [Frosty’s publisher attaches screenshot evidence](examples/frosty/README.md#publish-screenshot-evidence) and can recover an exhausted delivery with an independent review of the same commit. Upload retries consume no coding attempts.
 - Track and withdraw [Frosty batches](examples/frosty/README.md#dispatch-a-batch-from-chat), see PR reviews and recover failed publication from the reviewed commit. A changed draft no longer blocks unrelated tasks. Distinct reviewer and coder models may share a provider.
 - Live reports can use up to twelve bindings. An operator-connected worker can [withdraw a pending external approval](docs/agent-api.md#sessions-and-approvals).

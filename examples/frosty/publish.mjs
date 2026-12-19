@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { constants, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
-import { parse } from "yaml";
+import { parse, stringify } from "yaml";
 import { readyAfterCi } from "./ci.mjs";
 import { approvedPipelines, digest, replayDecision, replayPlan, stageResult } from "./delivery.mjs";
 import { evidenceFor, publishEvidence, reviewContext } from "./evidence.mjs";
@@ -26,6 +27,14 @@ async function hostRead(route, binary = false) {
   return binary ? Buffer.from(await response.arrayBuffer()) : response.json();
 }
 
+function matchesTask(task, expected) {
+  // The Host hashes the inline YAML before redaction. Even a public draft key can mask a whole line.
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  if (hash(stringify(expected)) === task.bytes_sha256) return true;
+  // Keep accepting equivalent YAML from other serializer versions only when the export is intact.
+  return hash(task.body) === task.bytes_sha256 && isDeepStrictEqual(parse(task.body), expected);
+}
+
 async function verifyRun(id, definition, goal, input, result = stageResult) {
   const stage = definition.stages[0].id;
   const route = "/api/runs/" + encodeURIComponent(id);
@@ -33,7 +42,7 @@ async function verifyRun(id, definition, goal, input, result = stageResult) {
   const manifest = run.run_manifest;
   if (run.run_id !== id || run.project_root !== input.project_root ||
       !isDeepStrictEqual(manifest?.pipeline.body, definition) ||
-      !isDeepStrictEqual(parse(manifest.task.body), { id: definition.id, goal, input })) {
+      !matchesTask(manifest.task, { id: definition.id, goal, input })) {
     throw new Error(`Host ${stage} run does not match the approved plan.`);
   }
   const { attempts } = await hostRead(route + "/stages/" + stage + "/verification");
