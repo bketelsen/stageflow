@@ -132,16 +132,27 @@ export async function onboard(call, repositories, everyHours = 1) {
 }
 
 export async function daily(call, request, project, replace) {
-  const { functions, content, manifest } = dailyView();
-  const key = "agent:frosty/daily";
+  for (const [table, , fields] of sections) {
+    const columns = fields ? Object.fromEntries(fields.split(" ").map(f => [f, "string"])) : watchColumns;
+    await call("write_table", { table, columns });
+  }
+  return activateReport(call, request, project, { id: "daily", title: "Frosty · Daily review", ...dailyView() }, replace);
+}
+
+export async function activateReport(call, request, project, { id, title, functions, content, manifest }, replace = false) {
+  const key = "agent:frosty/" + id;
   const existing = await call("get_artifact", { key }, "artifact.not_found");
   if (existing && !replace) {
     const program = await call("get_artifact", { key, view: "content", version: existing.version });
     const { format, library, bindings, actions, refresh } = existing.live ?? {};
-    if (program.text !== content || program.truncated || !isDeepStrictEqual({ format, library, bindings, actions, refresh }, manifest)) {
-      throw Error("Review the local daily view before replacing it with --replace.");
+    const actual = JSON.parse(JSON.stringify({ format, library, bindings, actions, refresh }));
+    if (existing.title !== title || program.text !== content || program.truncated || !isDeepStrictEqual(actual, manifest)) {
+      throw Error(id === "daily" ? "Review the local daily view before replacing it with --replace." : "Review the local " + id + " view.");
     }
   }
+  const metadata = existing ? { description: existing.description, tags: existing.tags, summary: existing.summary } : {};
+  const artifact = { owner: { kind: "agent", agent: "frosty" }, id, kind: "live.declarative", title, content, manifest, ...metadata };
+  await request("artifacts/validate", { ...artifact, project_root: project });
   const current = await request("agents/frosty");
   const definition = parse(current.yaml);
   definition.tools ??= {};
@@ -163,15 +174,9 @@ export async function daily(call, request, project, replace) {
       changed = true;
     }
   }
-  for (const [table, , fields] of sections) {
-    const columns = fields ? Object.fromEntries(fields.split(" ").map(f => [f, "string"])) : watchColumns;
-    await call("write_table", { table, columns });
-  }
-  const artifact = { owner: { kind: "agent", agent: "frosty" }, id: "daily", kind: "live.declarative", title: "Frosty · Daily review", content, manifest };
   if (changed) await request("agents/frosty/save", { definition, baseRevision: current.agent.revision });
-  await request("artifacts/validate", { ...artifact, project_root: project });
-  const saved = await call("save_artifact", artifact);
+  const saved = existing && !replace ? undefined : await call("save_artifact", artifact);
   const refreshed = await call("refresh_artifact", { key });
   if (refreshed.errors.length) throw Error(refreshed.errors[0].code);
-  console.log(saved.url);
+  console.log(saved?.url ?? key);
 }

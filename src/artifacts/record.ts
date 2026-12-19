@@ -23,6 +23,7 @@ export type ArtifactRecord = {
   id: string;
   title: string;
   description: string | null;
+  summary?: string | null;
   tags: string[];
   kind: string;
   origin: string;
@@ -54,6 +55,7 @@ export type ArtifactLiveAction = {
   type: "message" | "tool";
   label: string;
   template: string;
+  binding?: string;
   tool?: string;
 };
 
@@ -156,6 +158,7 @@ function publicActions(actions: NonNullable<ReturnType<typeof parseStoredLiveMan
     type: action.type,
     label: action.label ?? action.template.slice(0, 80),
     template: action.template,
+    ...(action.binding ? { binding: action.binding } : {}),
     ...(action.tool ? { tool: action.tool } : {}),
   }));
 }

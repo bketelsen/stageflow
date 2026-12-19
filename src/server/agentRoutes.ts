@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Effect } from "effect";
+import { application } from "../agents/application.js";
+import type { TableStore } from "../tables/storePort.js";
 import { AgentError, isAgentError } from "../agents/errors.js";
 import { runEffect } from "../effect/runEffect.js";
 import { HostNotAcceptingError } from "../runtime/hostWorkGate.js";
@@ -16,6 +18,7 @@ type Ctx = {
   res: ServerResponse;
   json: Json;
   host: AgentHostContext;
+  tables?: TableStore;
   projectRoot: string;
   params: string[];
   url: URL;
@@ -241,6 +244,17 @@ const routes: Route[] = [
   },
   {
     method: "POST",
+    pattern: /^\/api\/agents\/([^/]+)\/application\/(export|preview|apply)$/,
+    handle: async (ctx) => {
+      const tables = ctx.tables;
+      if (!tables) throw new AgentError("agent.invalid", "Tables unavailable.");
+      const body = await readBody(ctx.req);
+      const result = await agentCall(() => application(ctx.host.service, tables, ctx.projectRoot, ctx.params[0]!, ctx.params[1]!, body));
+      ctx.json(ctx.res, 200, result);
+    },
+  },
+  {
+    method: "POST",
     pattern: /^\/api\/agents\/([^/]+)\/external-approvals$/,
     handle: async (ctx) => {
       const body = await readBody(ctx.req);
@@ -263,7 +277,10 @@ const routes: Route[] = [
   {
     method: "GET",
     pattern: /^\/api\/agents\/([^/]+)$/,
-    handle: async (ctx) => ctx.json(ctx.res, 200, await agentCall(() => ctx.host.service.get(ctx.projectRoot, ctx.params[0]!))),
+    handle: async (ctx) => ctx.json(ctx.res, 200, {
+      ...await agentCall(() => ctx.host.service.get(ctx.projectRoot, ctx.params[0]!)),
+      projectRoot: ctx.projectRoot,
+    }),
   },
   {
     method: "POST",
@@ -424,6 +441,7 @@ export async function handleAgentRoutes(
   projectRoot: string,
   res: ServerResponse,
   json: Json,
+  tables?: TableStore,
 ): Promise<boolean> {
   for (const route of routes) {
     const match = route.pattern.exec(pathname);
@@ -431,7 +449,7 @@ export async function handleAgentRoutes(
     if (route.method !== method) continue;
     try {
       const params = match.slice(1).map((segment) => decodePathSegment(segment));
-      await route.handle({ req, res, json, host, projectRoot, params, url: new URL(req.url ?? pathname, "http://agents") });
+      await route.handle({ req, res, json, host, tables, projectRoot, params, url: new URL(req.url ?? pathname, "http://agents") });
     } catch (error) {
       if (res.headersSent) {
         if (!res.writableEnded) res.end();

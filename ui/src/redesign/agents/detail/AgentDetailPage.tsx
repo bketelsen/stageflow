@@ -9,14 +9,15 @@ import {
   type SessionStats,
   type SessionStatus,
 } from "../../../api/agents";
-import { agentPath, agentSessionPath, agentsPath, navigate } from "../../../routes";
+import { fetchArtifacts } from "../../../api/artifacts";
+import { agentPath, agentSessionPath, agentsPath, artifactDetailPath, navigate } from "../../../routes";
 import { showToast } from "../../../toast";
 import { AgentLoadError } from "../AgentLoadState";
 import { MONO, PAGE_BG } from "../agentsTokens";
 import { AgentDefinitionForm } from "../config/AgentDefinitionForm";
 import { modelLabel, webChatLink, webChatState, type WebChatState } from "../model/definition";
 import { formatCost, formatTokens, relativeTime, sessionSubtitle, sourceLabel } from "../model/format";
-import { useAgentDetail, useEditorOptions } from "../model/hooks";
+import { useAgentDetail, useEditorOptions, useResource } from "../model/hooks";
 import { sessionStatusView } from "../model/sessionStatus";
 import { consumeAgentCreated } from "../useAgent";
 import { ConfirmDialog } from "../editor/Dialogs";
@@ -314,6 +315,25 @@ function SessionsList({ agentId, stats: initialStats }: { agentId: string; stats
   );
 }
 
+function AgentReports({ id, root }: { id: string; root: string }) {
+  const owner = "agent:" + id;
+  const { data } = useResource(JSON.stringify([owner, root]), () => fetchArtifacts(root, {
+    owner, scope: "project", status: "available", live: true, sort: "title", order: "asc", limit: 50,
+  }), { kind: "agent" });
+  if (!data?.artifacts.length) return null;
+  return (
+    <nav aria-label="Live reports" className="flex shrink-0 items-center gap-4 overflow-x-auto border-b border-[var(--sf-hairline)] px-7 py-3 text-xs whitespace-nowrap">
+      <span className="text-[var(--sf-text-2)]">Live reports</span>
+      {data.artifacts.map(report => (
+        <a key={report.key} href={`#${artifactDetailPath(owner, report.id, root)}`}
+          className="font-medium text-[var(--sf-text-1)] underline decoration-[var(--sf-hairline-strong)] underline-offset-4 hover:decoration-current">
+          {report.title}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 export function AgentDetailPage({ agentId }: { agentId: string }) {
   useHostInfo();
   const { detail, loading, error, missing, setDetail } = useAgentDetail(agentId);
@@ -334,7 +354,7 @@ export function AgentDetailPage({ agentId }: { agentId: string }) {
     try {
       setConfirmDisable(false);
       const next = await agentsApi.setEnabled(agent.id, !agent.enabled);
-      setDetail(next);
+      setDetail({ ...next, projectRoot: detail?.projectRoot });
       showToast(next.agent.enabled ? "Enabled" : "Disabled");
     } catch (err) {
       showToast(err instanceof AgentApiError ? err.message : "Could not change the agent");
@@ -378,6 +398,7 @@ export function AgentDetailPage({ agentId }: { agentId: string }) {
           </>
         }
       />
+      {detail.projectRoot ? <AgentReports id={agent.id} root={detail.projectRoot} /> : null}
       <Tabs<DetailTab>
         tabs={[
           { id: "sessions", label: "Sessions" },

@@ -1673,3 +1673,129 @@ it("resumes a failed publisher only on explicit retry of the same approved reque
   expect(ops.ask.mock.calls[0]).toEqual(ops.ask.mock.calls[1]);
   expect(ops.preview).toHaveBeenCalledTimes(1);
 });
+
+it("shares an inactive application, activates reports locally and keeps private rows and conflicting edits across upgrades", async () => {
+  const { host, source, target, table, share, sample, bundle, agent, close } = await setup();
+  const app = async (...args: string[]) => (await promisify(execFile)(process.execPath, ["examples/frosty/application.mjs", ...args], {
+    env: { ...process.env, STAGEFLOW_URL: host.url },
+  })).stdout;
+  async function save(root: string, changes: Record<string, unknown>) {
+    const current = await agent(root);
+    const res = await fetch(host.url + "/api/agents/frosty/save?project_root=" + encodeURIComponent(root), {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ baseRevision: current.agent.revision, definition: { ...parse(current.yaml), ...changes } }),
+    });
+    expect(res.ok).toBe(true);
+  }
+  const next = bundle + "-v2";
+  const api = host.url + "/api/agents/frosty/application/apply?project_root=" + encodeURIComponent(target);
+  try {
+    await share("sample", sample);
+    await share("install", sample, source, "private/model");
+    await share("daily", source);
+    await share("overview", source);
+    await table(source, "write_table", { rows: [{ key: "private-row", set: { evidence: "private note" } }] });
+    const src = { project_root: source, key: "agent:frosty/overview" };
+    const originalReport = (await mcpCall(host.url, "get_artifact", src)).payload;
+    const program = (await mcpCall(host.url, "get_artifact", { ...src, view: "content" })).payload.text;
+    const { format: fmt, library: lib, bindings: bindingsV1 } = originalReport.live;
+    expect((await mcpCall(host.url, "save_artifact", {
+      project_root: source, owner: { kind: "agent", agent: "frosty" }, id: "overview",
+      kind: "live.declarative", title: originalReport.title, content: program.replace("= Query(", "= @Query("),
+      manifest: { format: fmt, library: lib, bindings: bindingsV1 },
+    })).isError).toBe(false);
+    await app("pack", bundle, source, "daily", "overview");
+    const raw = await readFile(path.join(bundle, "application.json"), "utf8");
+    for (const secret of ["private-row", "private note", "private/model", source]) expect(raw).not.toContain(secret);
+    expect(JSON.parse(await app("preview", bundle, target)).create).toBe(true);
+    expect((await table(target, "read_table", { table: undefined })).tables).toEqual([]);
+    const modified = JSON.parse(raw).application;
+    modified.manifest.agent.instructions = "Changed";
+    const apply = (application: unknown) => fetch(api, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ application }) });
+    expect((await apply(modified)).status).toBe(422);
+    modified.manifest.agent.tools = { builtin: ["shell"] };
+    modified.sha256 = createHash("sha256").update(JSON.stringify(modified.manifest)).digest("hex");
+    expect((await apply(modified)).status).toBe(422);
+    await app("apply", bundle, target);
+    const local = await agent(target);
+    expect(local.definition.enabled).toBe(false);
+    expect(local.definition.web_chat.enabled).toBe(false);
+    expect([...grantedToolIds(local.definition)]).toEqual([]);
+    expect((await table(target, "read_table")).rows).toEqual([]);
+    await expect(app("activate", bundle, target)).rejects.toThrow("Grant read_table");
+    await save(target, { name: "My Frosty", model: { id: "local/selected" }, tools: { stageflow: { groups: ["tables", "artifacts.schedule", "artifacts.refresh"] } } });
+    await app("activate", bundle, target);
+    const installed = await agent(target);
+    expect(installed.definition.tools.functions).toHaveLength(9);
+    expect(installed.definition.tools.functions.every((fn: { chat: boolean }) => !fn.chat)).toBe(true);
+    const query = { project_root: target, key: "agent:frosty/daily" };
+    const view = async () => (await mcpCall(host.url, "get_artifact", query)).payload;
+    const { title, live: { format, library, bindings, refresh, actions } } = await view();
+    const { text } = (await mcpCall(host.url, "get_artifact", { ...query, view: "content" })).payload;
+    const metadata = { summary: "Team summary", description: "Local notes", tags: ["team"] };
+    expect((await mcpCall(host.url, "save_artifact", {
+      project_root: target, owner: { kind: "agent", agent: "frosty" }, id: "daily",
+      kind: "live.declarative", title, content: text, manifest: { format, library, bindings, refresh, actions }, ...metadata,
+    })).isError).toBe(false);
+    await app("activate", bundle, target);
+    expect(await view()).toMatchObject(metadata);
+    expect((await agent(target)).agent.revision).toBe(installed.agent.revision);
+    await app("schedule", bundle, target, "daily", "0 9 * * 1", "UTC");
+    expect((await agent(target)).definition.schedule.refresh_artifact).toBe("daily");
+    await app("schedule", bundle, target, "daily", "off");
+    const pin = await mcpCall(host.url, "save_artifact", {
+      project_root: target, owner: { kind: "agent", agent: "frosty" }, id: "overview",
+      kind: "static.markdown", title: "Local", content: "Keep this edit.",
+    });
+    expect(pin.isError).toBe(false);
+    const fn = host.url + "/api/functions/daily_findings?project_root=" + encodeURIComponent(source);
+    const original = await (await fetch(fn)).json();
+    expect((await fetch(fn, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ baseRevision: original.revision, definition: { ...original.definition, source: original.definition.source + "\n// v2" } }),
+    })).ok).toBe(true);
+    await table(target, "write_table", { rows: [{ key: "my-row", set: { status: "deferred" } }] });
+    await save(source, { name: "Upstream", instructions: "Updated instructions." });
+    await table(source, "write_table", { columns: { score: "number" } });
+    await app("pack", next, source, "daily", "overview");
+    const preview = JSON.parse(await app("preview", next, target, bundle));
+    expect(preview.conflicts).toEqual(["name"]);
+    expect(preview.additions).toEqual([{ table: "findings", columns: { score: "number" } }]);
+    await app("apply", next, target, bundle);
+    const updated = await agent(target);
+    expect(updated.definition).toMatchObject({ instructions: "Updated instructions.", name: "My Frosty", model: { id: "local/selected" } });
+    expect(updated.definition.tools).toEqual(installed.definition.tools);
+    const localFn = host.url + "/api/functions/" + bindings[0].function + "?project_root=" + encodeURIComponent(target);
+    async function setTimeoutMs(timeout_ms: number) {
+      const current = await (await fetch(localFn)).json();
+      expect((await fetch(localFn, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseRevision: current.revision, definition: { ...current.definition, timeout_ms } }),
+      })).ok).toBe(true);
+    }
+    const oldTimeout = (await (await fetch(localFn)).json()).definition.timeout_ms;
+    await setTimeoutMs(8000);
+    await app("activate", next, target, bundle);
+    expect((await agent(target)).definition.tools.functions).toHaveLength(9);
+    await setTimeoutMs(oldTimeout);
+    await app("activate", next, target, bundle);
+    expect(await view()).toMatchObject(metadata);
+    const activated = await agent(target);
+    expect(activated.definition.tools.functions.length).toBe(10);
+    const edited = await mcpCall(host.url, "get_artifact", { project_root: target, key: "agent:frosty/overview", view: "content" });
+    expect(edited.payload.text).toBe("Keep this edit.");
+    expect((await table(target, "read_table")).rows).toEqual([{ key: "my-row", values: { status: "deferred" } }]);
+    expect(JSON.parse(await app("apply", next, target, bundle)).additions).toEqual([]);
+    expect((await agent(target)).agent.revision).toBe(activated.agent.revision);
+    const conflict = JSON.parse((await readFile(path.join(next, "application.json"), "utf8"))).application;
+    conflict.manifest.tables.findings.score = "boolean";
+    conflict.manifest.tables.findings.extra = "number";
+    conflict.sha256 = createHash("sha256").update(JSON.stringify(conflict.manifest)).digest("hex");
+    expect((await apply(conflict)).status).toBe(422);
+    expect((await table(target, "read_table")).columns.extra).toBeUndefined();
+    await appendFile(path.join(next, "support/watch.mjs"), "\n");
+    await expect(app("apply", next, target, bundle)).rejects.toThrow("SHA256SUMS");
+  } finally {
+    await close();
+  }
+}, 60_000);
