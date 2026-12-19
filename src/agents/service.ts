@@ -1311,11 +1311,7 @@ export class AgentService {
 
   /* ---------- turns ---------- */
 
-  /**
-   * Start a turn on a session's pinned revision: records the user message and
-   * marks the session running. The live agent state (enabled, not archived)
-   * gates new turns; the pinned revision supplies the configuration.
-   */
+  /** Select the revision once, before the new turn records its message and starts running. */
   async beginTurn(
     projectRoot: string,
     sessionId: string,
@@ -1328,14 +1324,21 @@ export class AgentService {
       const { revision: live } = await this.currentRevision(projectRoot, session.agentId);
       if (!live.definition.enabled && !isEvalSession(session)) throw new AgentError("agent.disabled");
       if (session.status === "running" || session.status === "waiting") throw new AgentError("agent.session_busy");
-      const definition = await this.effectiveDefinition(projectRoot, session);
+      const previous = await this.effectiveDefinition(projectRoot, session);
+      const follows = followsConsoleEdits(session, previous, live.definition);
+      const advance = follows && !input.resumeTurnId && live.revision !== session.revision;
+      const definition = advance ? live.definition : previous;
       const staleIssues = stageflowStaleIssues(definition);
       if (staleIssues.length > 0) {
-        const now = this.iso();
-        await this.store.updateSession(this.owner(), sessionId, { status: "closed" }, now);
+        if (!follows) await this.store.updateSession(this.owner(), sessionId, { status: "closed" }, this.iso());
         throw new AgentError("agent.stale_stageflow_tools", staleIssues[0]!.message, staleIssues);
       }
       await this.assertWithinLimits(definition, session);
+      if (advance && this.functions) {
+        const attached = new Set(chatFunctionAttachments(previous).map(item => item.id));
+        const added = chatFunctionAttachments(definition).map(item => item.id).filter(id => !attached.has(id));
+        if (added.length) await this.functions.pinSession(projectRoot, sessionId, added);
+      }
       const now = this.iso();
       const started = await this.store.startTurn(this.owner(), {
         sessionId,
@@ -1346,7 +1349,8 @@ export class AgentService {
         messageId: id("msg"),
         turnId: id("turn"),
         traceId: randomBytes(16).toString("hex"),
-        revision: session.revision,
+        revision: advance ? live.revision : session.revision,
+        backend: definition.model.backend,
         allowCarriedHistory: input.allowCarriedHistory !== false,
         carryLimit: ROLLOVER_CARRIED_MESSAGES,
         title: session.title ? null : titleFrom(input.text),
@@ -1437,7 +1441,7 @@ export class AgentService {
     return this.turnOrTimeLimit(definition, session);
   }
 
-  /** Session limits (`limits` in the pinned revision) are checked before each new turn. */
+  /** Session limits in the selected revision are checked before each new turn. */
   private async assertWithinLimits(definition: AgentDefinition, session: AgentSession): Promise<void> {
     const blocked = await this.limitBlockReason(definition, session);
     if (blocked) throw new AgentError("agent.limit_reached", blocked.message, [], blocked.kind);
@@ -2225,9 +2229,13 @@ export function entryRevisionRef(
   return undefined;
 }
 
+export function followsConsoleEdits(session: AgentSession, previous: AgentDefinition, current: AgentDefinition): boolean {
+  return session.source === "console" && (previous.limits.always_on || current.limits.always_on);
+}
+
 /** True when an entry point opened this session on a revision other than the agent's current one. */
 export function isPinnedSession(session: Pick<AgentSession, "revision" | "currentRevisionAtOpen">): boolean {
-  return session.currentRevisionAtOpen !== undefined && session.currentRevisionAtOpen !== session.revision;
+  return session.currentRevisionAtOpen !== undefined && session.revision < session.currentRevisionAtOpen;
 }
 
 /** A pinned revision's definition with the current revision's access settings: web chat and channel. */

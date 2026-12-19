@@ -437,7 +437,7 @@ async function openPiSession(options: PiRuntimeOptions, input: OpenSessionInput)
 
 type Bound = {
   opened: OpenedSession;
-  definitionKey: string;
+  revision: number | undefined;
   hooks: TurnHooks | undefined;
   mcpServers: string[];
   subAgents: string[];
@@ -508,7 +508,12 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
 
   async function ensure(input: CompleteInput): Promise<{ state: Bound; fresh: boolean }> {
     const existing = bound.get(input.sessionId);
-    if (existing) return { state: existing, fresh: false };
+    if (existing) {
+      if (existing.revision === input.revision) return { state: existing, fresh: false };
+      bound.delete(input.sessionId);
+      disarmIdle(existing);
+      await existing.opened.shutdown();
+    }
     const { projectRoot } = input;
     const allowedSubAgents = new Set(
       input.anonymousPublicTools ? (input.anonymousPublicSafeSubAgents ?? []) : (input.consumerSafeSubAgents ?? []),
@@ -613,7 +618,7 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
     const agentPublishTool: AgentPublishTool | undefined = surface.policy.canPublish ? toPiTool(publishArtifactSpec("agent"), surface) : undefined;
     const presentUiTool = surface.policy.canPresent ? toPiTool(presentUiSpec(surface.policy), surface) : undefined;
     const saveCardTool = surface.policy.canSave ? toPiTool(saveCardSpec("agent"), surface) : undefined;
-    const state: Bound = { opened: undefined as never, definitionKey: definition.id, hooks: undefined, mcpServers, subAgents, functionTools, budget };
+    const state: Bound = { opened: undefined as never, revision: input.revision, hooks: undefined, mcpServers, subAgents, functionTools, budget };
     const context = definition.project_context ? await projectContext(projectRoot) : "";
     let memory: StageMemory | undefined;
     if (definition.memories?.length) {

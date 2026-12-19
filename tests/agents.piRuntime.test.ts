@@ -295,6 +295,21 @@ describe("Pi agent runtime", () => {
     expect(fake.prompts[1]).toBe("three");
   });
 
+  it("reopens Pi with new instructions and prior messages when the agent revision changes", async () => {
+    const fake = fakeOpen(async emit => emit(assistantEnd));
+    const runtime = createPiAgentRuntime({ owner: LOCAL_OWNER, cwd: "/p", agentDir: "/a", openSession: fake.open });
+    const base = { sessionId: "s", projectRoot: "/p", signal: new AbortController().signal, onDelta: () => undefined, hooks: hooks() };
+    const first = { role: "user" as const, text: "one" };
+    await runtime.complete({ ...base, revision: 2, definition: definition(), messages: [first] });
+    await runtime.complete({ ...base, revision: 3, definition: definition({ instructions: "New rules" }),
+      messages: [first, { role: "assistant", text: "hi" }, { role: "user", text: "two" }] });
+    expect(fake.opened).toHaveLength(2);
+    expect(fake.opened[1]!.definition.instructions).toBe("New rules");
+    expect(fake.prompts[1]).toContain("user: one");
+    expect(fake.prompts[1]).toContain("assistant: hi");
+    await runtime.dispose?.();
+  });
+
   it("blocks writes to agent definitions and Stageflow state, and defers other calls to the turn gate", async () => {
     const gate = vi.fn(async () => ({ allow: false as const, reason: "no" }));
     const h = hooks({ gate });

@@ -263,7 +263,7 @@ Run `sf validate --pipeline <file>` before a run. It reports a missing function 
 
 Every save creates a numbered, immutable **revision** of the whole definition: code, schemas, access and settings. Saving needs the revision you started from (`baseRevision`). If someone else saved first you get a conflict (`function.conflict`) and nothing is overwritten.
 
-A run or an agent session captures the revision of each function it uses when it starts and keeps that revision through retries, resumes and restarts. Editing a function later affects new runs only. A resumed run never silently picks up newer code. If a function file is invalid on disk, new runs that use it are blocked. They do not fall back to the last good revision.
+A run or an agent session captures the revision of each function it uses when it starts and keeps that revision through retries, resumes and restarts. An Always on console chat captures a newly attached function when it takes the updated agent revision. Functions already attached keep their original revisions. A resumed run never silently picks up newer code. If a function file is invalid on disk, new runs that use it are blocked. They do not fall back to the last good revision.
 
 You cannot delete a function while a pipeline, reusable stage or agent still references it. The delete shows where it is used.
 

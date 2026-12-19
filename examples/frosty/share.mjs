@@ -269,7 +269,7 @@ async function orchestrate(partnerModel) {
   const lead = parse(frosty.yaml);
   lead.sub_agents = union(lead.sub_agents, ["frosty_partner"]);
   await grant(frosty, lead);
-  console.log("Granted pipeline tools and local file and shell access. Existing chats keep their pinned agent revisions.");
+  console.log("Granted pipeline tools and local file and shell access. Always on console chats update next turn. Otherwise start a new session.");
 }
 
 async function main() {

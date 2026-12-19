@@ -1075,7 +1075,11 @@ export class MemoryAgentStore implements AgentStorePort {
     this.updateSessionBody(
       owner,
       input.sessionId,
-      { status: "running", ...(input.title !== null ? { title: input.title } : {}) },
+      {
+        status: "running", revision: input.revision,
+        ...(input.backend ? { backend: input.backend } : {}),
+        ...(input.title !== null ? { title: input.title } : {}),
+      },
       input.now,
     );
     const session = this.getSessionBody(owner, input.sessionId);
@@ -1187,9 +1191,10 @@ export class MemoryAgentStore implements AgentStorePort {
     row.session.updatedAt = now;
   }
 
-  private updateSessionBody(owner: OwnerScope, sessionId: string, patch: SessionPatch, now: string): void {
+  private updateSessionBody(owner: OwnerScope, sessionId: string, patch: SessionPatch & { revision?: number }, now: string): void {
     const row = this.sessionOf(owner, sessionId);
     if (!row) return;
+    if (patch.revision !== undefined) row.session.revision = patch.revision;
     if (patch.status !== undefined) row.session.status = patch.status;
     if (patch.backend !== undefined) row.session.backend = patch.backend;
     if (patch.title !== undefined) row.session.title = patch.title;

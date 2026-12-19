@@ -32,7 +32,7 @@ Every field, default and validation code is in [Agent definition](agent-definiti
 
 ## Runtime
 
-Each session keeps one Pi model session on the revision it started with, and every tool call is checked against the grants before it runs. [Agent runtime](agent-runtime.md) covers the tools an agent can have (builtin, MCP servers from the project `.mcp.json` or the console, skills, sub-agents, Stageflow's own tools), [asking first](agent-runtime.md#asking-first), the [path guard and `bash`](agent-runtime.md#the-path-guard-and-bash), [guardrails](agent-runtime.md#guardrails-and-streaming), [limits](agent-runtime.md#limits), [restarts](agent-runtime.md#restarts) and the environment variables.
+An Always on console chat takes the latest saved revision on each new turn. Other sessions keep their starting revision. Every tool call is checked against the grants for that turn. [Agent runtime](agent-runtime.md) covers the tools an agent can have (builtin, MCP servers from the project `.mcp.json` or the console, skills, sub-agents, Stageflow's own tools), [asking first](agent-runtime.md#asking-first), the [path guard and `bash`](agent-runtime.md#the-path-guard-and-bash), [guardrails](agent-runtime.md#guardrails-and-streaming), [limits](agent-runtime.md#limits), [restarts](agent-runtime.md#restarts) and the environment variables.
 
 ## Traces and evals
 

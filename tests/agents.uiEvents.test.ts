@@ -275,6 +275,28 @@ describe("chat ui events", () => {
     ).rejects.toMatchObject({ code: "agent.ui_args_invalid" });
   });
 
+  it("checks a console card action against the next Always on revision before starting a turn", async () => {
+    const { fixture: { service, project }, session } = await setup();
+    const backend = scriptedBackend();
+    const events = createUiEventHandler({
+      service, chat: new AgentChatController({ service, backend }),
+      loadArtifact: async () => artifact, query: async () => queryResult(1),
+    });
+    const click = (id: string) => events({ projectRoot: project, agentId: "helper", sessionId: session.id,
+      body: { id, key: "agent:helper/weekly", kind: "tool", action: "archive", args: { weeks: 4 } } });
+    const limits = { always_on: true };
+    await service.save(project, "helper", {
+      baseRevision: 2, definition: agentInput("helper", { enabled: true, limits }),
+    }, { source: "console" });
+    await expect(click("denied")).rejects.toMatchObject({ code: "agent.tool_not_granted" });
+    expect((await service.getSession(project, session.id)).turns).toHaveLength(0);
+    await service.save(project, "helper", {
+      baseRevision: 3, definition: agentInput("helper", { enabled: true, limits, tools: { mcp: { web: ["fetch"] } } }),
+    }, { source: "console" });
+    expect((await click("allowed")).status).toBe(200);
+    expect(backend.requestedToolRuns).toBe(1);
+  });
+
   it("asks for a write through the approval gate and runs nothing before approval", async () => {
     const { fixture, session } = await setup();
     const backend = scriptedBackend(async () => "archived");

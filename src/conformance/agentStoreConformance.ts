@@ -266,12 +266,14 @@ export function defineAgentStoreConformance(name: string, create: () => Promise<
         messageId: "msg_new",
         turnId: "turn_1",
         traceId: "trace-1",
-        revision: 1,
+        revision: 2,
         allowCarriedHistory: true,
         carryLimit: 6,
         title: "Hello",
       });
-      expect(started.turn).toMatchObject({ id: "turn_1", status: "running", seq: 1 });
+      expect(started.turn).toMatchObject({ id: "turn_1", status: "running", seq: 1, revision: 2 });
+      expect(started.session.revision).toBe(2);
+      expect((await store.getSession(LOCAL_OWNER, "ses_1"))?.revision).toBe(2);
       expect(started.userMessage).toMatchObject({ id: "msg_new", text: "hi", turnId: "turn_1" });
       expect(started.history.map((message) => message.id)).toEqual(["old_1"]);
       expect((await store.getSession(LOCAL_OWNER, "ses_1"))?.status).toBe("running");
@@ -293,6 +295,8 @@ export function defineAgentStoreConformance(name: string, create: () => Promise<
         title: null,
       });
       expect(resumed.turn.id).toBe("turn_1");
+      expect(resumed.session.revision).toBe(2);
+      expect(resumed.turn.revision).toBe(2);
       expect(resumed.userMessage.id).toBe("msg_new");
       expect(await store.getTurn(LOCAL_OWNER, "turn_unused")).toBeUndefined();
       expect((await store.listMessages(LOCAL_OWNER, "ses_1")).map((message) => message.id)).toEqual(["msg_new"]);

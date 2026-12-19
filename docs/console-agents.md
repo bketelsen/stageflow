@@ -28,7 +28,7 @@ A form beside an **author chat**. Describe the agent; the author fills the form 
 
 ## Agent page (`#/agents/<id>`)
 
-For **Always on**, use **Continue session** to return to the most recent open console conversation. You can also bookmark a specific session URL. Older messages are summarized as the context fills. A session keeps the version it started with, shown on the button when it differs from the current version. **New session** starts a separate conversation with the latest settings.
+For **Always on**, use **Continue session** to return to the most recent open console conversation. You can also bookmark a specific session URL. Older messages are summarized as the context fills. Saved edits take effect on your next turn, including the model, instructions and permissions. A running reply or pending approval keeps its starting revision. **New session** starts a separate conversation.
 
 Header buttons: **Edit agent**, and **Enable agent** or **Disable agent**.
 

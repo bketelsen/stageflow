@@ -525,6 +525,8 @@ function SessionView({ agent, sessionId, draft }: { agent: AgentDetail; sessionI
               ) : null}
               <span className={`${MONO} text-[11px] leading-normal text-[var(--sf-text-3)] ${NOWRAP}`}>
                 gen_ai.agent.name {agentId} · config v{session?.revision ?? agent.agent.revision}
+                {session?.source === "console" && agent.definition?.limits.always_on && session.revision < agent.agent.revision
+                  ? ` · v${agent.agent.revision} next turn` : ""}
               </span>
             </div>
           </div>

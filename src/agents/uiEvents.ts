@@ -17,7 +17,7 @@ import type { AgentChatController } from "./chatTurn.js";
 import { AgentError, type AgentErrorCode } from "./errors.js";
 import { isEvalSession } from "./evalSession.js";
 import { isToolGranted } from "./policy.js";
-import type { AgentService } from "./service.js";
+import { followsConsoleEdits, type AgentService } from "./service.js";
 import type { FunctionService } from "../functions/service.js";
 
 const EVENT_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -174,7 +174,9 @@ async function runUiEvent(
   const detail = await deps.service.getSession(input.projectRoot, input.sessionId);
   if (detail.session.agentId !== input.agentId) throw new AgentError("agent.session_not_found");
   if (isEvalSession(detail.session)) throw new AgentError("agent.session_eval_readonly", "Eval sessions are read only");
-  const definition = await deps.service.definitionAt(input.projectRoot, input.agentId, detail.session.revision);
+  const previous = await deps.service.definitionAt(input.projectRoot, input.agentId, detail.session.revision);
+  const current = detail.session.source === "console" ? (await deps.service.get(input.projectRoot, input.agentId)).definition : null;
+  const definition = current && followsConsoleEdits(detail.session, previous, current) ? current : previous;
   const kind = input.body.kind;
   if (kind !== "query" && kind !== "message" && kind !== "tool") throw new AgentError("agent.invalid", "kind must be query, message, or tool");
   const key = input.body.key;

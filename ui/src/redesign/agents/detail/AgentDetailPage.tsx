@@ -348,8 +348,8 @@ function SessionActions({ detail }: { detail: AgentDetail }) {
       <Button disabled={recent.loading} variant={resume || recent.loading ? "secondary" : "primary"} onClick={() => navigate(agentSessionPath(agent.id, "new", projectRoot))}>
         New session
       </Button>
-      {resume && <Button variant="primary" onClick={() => navigate(resume.path)}>
-        Continue session{resume.revision !== agent.revision ? ` (v${resume.revision})` : ""}
+      {resume && <Button variant="primary" onClick={() => navigate(resume)}>
+        Continue session
       </Button>}
     </>
   );

@@ -774,8 +774,9 @@ export class SqliteAgentStore implements AgentStorePort {
       .run(now, owner.id, sessionId);
   }
 
-  private updateSessionSync(owner: OwnerScope, sessionId: string, patch: SessionPatch, now: string): void {
+  private updateSessionSync(owner: OwnerScope, sessionId: string, patch: SessionPatch & { revision?: number }, now: string): void {
     const sets: string[] = ["updated_at = @now"];
+    if (patch.revision !== undefined) sets.push("revision = @revision");
     if (patch.status !== undefined) sets.push("status = @status");
     if (patch.backend !== undefined) sets.push("backend = @backend");
     if (patch.title !== undefined) sets.push("title = @title");
@@ -1559,7 +1560,11 @@ export class SqliteAgentStore implements AgentStorePort {
     this.updateSessionSync(
       owner,
       input.sessionId,
-      { status: "running", ...(input.title !== null ? { title: input.title } : {}) },
+      {
+        status: "running", revision: input.revision,
+        ...(input.backend ? { backend: input.backend } : {}),
+        ...(input.title !== null ? { title: input.title } : {}),
+      },
       input.now,
     );
     return {
