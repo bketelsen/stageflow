@@ -249,3 +249,11 @@ The first live delivery used a private GitHub sandbox with a required check defi
 The push and pull request workflows both reported a job named `verify`. We observed the draft while the push job had passed and the PR job was still pending. GitHub recorded the PR job succeeding two seconds before the ready-for-review event. The PR remained open for a human. The [rebase preview](../../examples/frosty/README.md#preview-a-rebase) reported `current` and wrote no bundle.
 
 Separate offline tests advanced local Git remotes for both direct and fork PRs. The preview kept an unrelated change on the new base, reproduced the same commit ID on a second invocation and left the remote heads alone. A competing edit returned the conflicting path. A change already present on the new base needed no new commit. These tests exercised replay only. They did not authorize an update to the live branch.
+
+### Rechecking a replay
+
+In an isolated VM, the implementation helper reproduced the publisher’s replay commit for both direct and fork PR fixtures. Changing the base invalidated a prior approval. Repeating an approved command reused the same runs.
+
+A scripted review approved a clean Git replay that failed the acceptance command on a changed base. The implementation had already used two of its four attempts. The next two attempts received the failed command’s output and a subsequent review finding, respectively. A final approval returned a checked commit on the new base. Other trials stopped on exhausted corrections or an explicit scope decision. When acceptance failed at the same time as the scope request, the run omitted the review envelope. The helper now records the decision in the verification evidence before acceptance.
+
+On the persistent Host we used the live delivery’s original handoff in a disposable clone with an extra empty commit. Two previews yielded identical plans and all three corrections remained available. This was a preview only. No live model saw the simulated new base and no remote branch changed.

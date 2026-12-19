@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { constants, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { parse } from "yaml";
 import { readyAfterCi } from "./ci.mjs";
@@ -38,7 +39,7 @@ async function verifyRun(id, definition, goal, input) {
 }
 
 // The handoff supplies run IDs. Only the Host supplies verdicts, attempts and candidate IDs.
-async function verifiedCandidate({ plan, runs }, approval) {
+export async function verifiedCandidate({ plan, runs }, approval) {
   if (digest(plan) !== approval || plan.mode !== "draft-pr") throw new Error("Expected an approved draft PR plan.");
   const definitions = reviewedPipelines(plan.model, plan.review_model, plan.check, plan.base);
   if (digest(definitions) !== plan.pipeline_sha256) throw new Error("Use the approved pipeline version.");
@@ -55,18 +56,29 @@ async function verifiedCandidate({ plan, runs }, approval) {
       { ...plan, approval, candidate, ...(feedback ? { implementer_claims: work.envelope.summary } : {}) });
     if (review.evidence("reviewed") !== candidate) throw new Error("Review evidence does not match.");
     const verdict = review.envelope.payload?.verdict;
-    if (verdict === "approve" && i === runs.length - 1) return candidate;
+    if (verdict === "approve" && i === runs.length - 1) return { candidate, remaining };
     if (verdict !== "changes_requested" || !remaining) break;
     feedback = review.envelope.summary;
   }
   throw new Error("No approved candidate.");
 }
 
-function gitAt(cwd, env = process.env) {
+export function gitAt(cwd, env = process.env) {
   return async (...args) => (await execute("git", args, { cwd, env, timeout: 120_000, killSignal: "SIGKILL" })).stdout.trim();
 }
 
-async function previewRebase(cwd, base, tip, candidate, output) {
+export async function importCandidate(cwd, directory, plan, candidate) {
+  const git = gitAt(cwd);
+  // Read a bundle as data in a private bare repo. Never run Git or gh in the sender's checkout.
+  const bundle = path.join(cwd, "candidate.bundle");
+  await copyFile(path.join(directory, "candidate.bundle"), bundle);
+  await git("fetch", "--quiet", "--no-tags", bundle, "HEAD");
+  if (await git("rev-list", "--parents", "-1", "FETCH_HEAD") !== candidate + " " + plan.base) {
+    throw new Error("Bundle does not contain the reviewed commit on the approved base.");
+  }
+}
+
+export async function previewRebase(cwd, base, tip, candidate, output) {
   if (base === tip) return { replay: "current" };
   const git = gitAt(cwd);
   let tree;
@@ -87,6 +99,7 @@ async function previewRebase(cwd, base, tip, candidate, output) {
     GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
   });
   const replayed = await commit("commit-tree", tree, "-p", tip, "-m", "Replay Frosty candidate " + candidate);
+  if (output === undefined) return { replay: "needs_verification", replayed_commit: replayed };
   const ref = "refs/heads/replay";
   await git("update-ref", ref, replayed);
   await git("bundle", "create", "replay.bundle", ref, "^" + tip);
@@ -121,13 +134,7 @@ async function publish(cwd, directory, plan, approval, candidate, preview) {
 
   await git("init", "--bare", "--quiet");
   await checkBase();
-  // Read a bundle as data in a private bare repo. Never run Git or gh in the sender's checkout.
-  const bundle = path.join(cwd, "candidate.bundle");
-  await copyFile(path.join(directory, "candidate.bundle"), bundle);
-  await git("fetch", "--quiet", "--no-tags", bundle, "HEAD");
-  if (await git("rev-list", "--parents", "-1", "FETCH_HEAD") !== candidate + " " + plan.base) {
-    throw new Error("Bundle does not contain the reviewed commit on the approved base.");
-  }
+  await importCandidate(cwd, directory, plan, candidate);
 
   const pulls = "repos/" + repo + "/pulls";
   const [owner, name] = pushTo.split("/");
@@ -187,7 +194,7 @@ async function main() {
   }
   const directory = path.resolve(positionals[0]);
   const handoff = JSON.parse(await readFile(path.join(directory, "delivery.json"), "utf8"));
-  const candidate = await verifiedCandidate(handoff, values.approve);
+  const { candidate } = await verifiedCandidate(handoff, values.approve);
   const cwd = await mkdtemp(path.join(tmpdir(), "frosty-publish-"));
   try {
     const result = await publish(cwd, directory, handoff.plan, values.approve, candidate, values["preview-rebase"]);
@@ -197,7 +204,9 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch(error => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}

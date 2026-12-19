@@ -197,7 +197,26 @@ Preview requires the open PR to still point at the reviewed commit. It reads the
 
 To inspect a clean replay, use a scratch clone containing `base_tip` and run `git fetch "$PRIVATE_DIR/replay.bundle" refs/heads/replay`. Run `git diff FETCH_HEAD^ FETCH_HEAD` there. Repeating the preview with the same commits, Git version and merge settings produces the same commit ID.
 
-The original approval still covers only the original base. A [clean replay can fail acceptance](../../docs/agents/tables-pilot-results.md#replaying-one-commit-on-a-new-base). An updated delivery needs fresh approval, a clean check and independent review before publication. This example stops at preview.
+The original approval still covers only the original base. A [clean replay can fail acceptance](../../docs/agents/tables-pilot-results.md#replaying-one-commit-on-a-new-base). Use a fresh approval to check the replay on the implementation VM.
+
+### Verify a replay and correct it in scope
+
+Use the original Host, its original handoff directory and the original approval digest. On the implementation VM, point `SOURCE` at a local clone with its HEAD at the new target tip and the original base in its history. Set `STAGEFLOW_URL` and the Host control token as for delivery. This step needs no GitHub identity.
+
+```bash
+replay=(node examples/frosty/replay.mjs "$HANDOFF" "$SOURCE" --original "$APPROVAL")
+"${replay[@]}"
+# Inspect the new plan and save its digest as REPLAY_APPROVAL.
+"${replay[@]}" --approve "$REPLAY_APPROVAL"
+```
+
+The first command verifies the original runs with the Host and reconstructs the replay from the original candidate bundle. Compare `base` and `replay_candidate` with the publisher’s `base_tip` and `replayed_commit`. The VM uses its own Git version and merge settings. A different result needs inspection. If the base is current, the change is already included or Git reports a conflict, the helper reports that outcome without starting a run.
+
+The new approval pins the replay, the original specification, the updated base, the models, the check and the remaining corrections. On approval the independent reviewer gets the replay in a fresh checkout. The Host checks the reviewer left the commit intact and runs clean acceptance. Both must pass. A successful mechanical replay costs no implementation attempt.
+
+If acceptance fails or the reviewer asks for a change, the implementer gets the evidence and the remaining attempts from the original delivery. It can fix the issue, rebut a finding or ask for help. Each correction repeats clean acceptance and independent review. A request for a scope decision stops the loop even if acceptance also failed. For that case the example reads the reviewer’s saved decision from the Host’s local attempt directory during verification. If it cannot recover the decision, inspect the run.
+
+Repeat the same approved command to resume. A new base needs a new approval. Separately approved replays each start from the original handoff’s remaining budget. The helper returns `reviewed_commit` only on success. It never updates the PR or produces a publishable handoff.
 
 ## Export and review
 
