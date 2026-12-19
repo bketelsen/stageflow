@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The [Frosty draft PR publisher](examples/frosty/README.md#hand-a-reviewed-commit-to-the-draft-pr-publisher) checks the approved base and Host review evidence on a separate machine before pushing the reviewed commit and opening a draft.
 - The [Frosty dry run](examples/frosty/README.md#add-independent-review) can use a second provider for independent review of the checked local commit. Review feedback and check failures share three corrections.
 - The [Frosty delivery example](examples/frosty/README.md#try-a-delivery-without-publishing) lets an operator approve a draft and run an implementation stage with automatic repairs in a separate Git checkout.
 - Frosty can [configure repository watches in chat](examples/frosty/README.md#ask-frosty-to-watch-repositories). The optional hourly worker checks due repositories and flags PR or CI counts without calling a model.

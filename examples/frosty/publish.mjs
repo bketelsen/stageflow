@@ -1,0 +1,146 @@
+import { execFile } from "node:child_process";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
+import { parse } from "yaml";
+import { digest, reviewedPipelines, stageResult } from "./delivery.mjs";
+
+const execute = promisify(execFile);
+
+async function hostRead(route) {
+  const token = process.env.STAGEFLOW_CONTROL_TOKEN;
+  const url = new URL(route, process.env.STAGEFLOW_URL);
+  if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    throw new Error("Use an HTTPS Stageflow URL or a loopback SSH tunnel.");
+  }
+  const response = await fetch(url, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    redirect: "error", signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Cannot verify Host evidence (HTTP ${response.status}).`);
+  return response.json();
+}
+
+async function verifyRun(id, definition, goal, input) {
+  const stage = definition.stages[0].id;
+  const route = "/api/runs/" + encodeURIComponent(id);
+  const run = await hostRead(route + "/export");
+  const manifest = run.run_manifest;
+  if (run.run_id !== id || run.project_root !== input.project_root ||
+      !isDeepStrictEqual(manifest?.pipeline.body, definition) ||
+      !isDeepStrictEqual(parse(manifest.task.body), { id: definition.id, goal, input })) {
+    throw new Error(`Host ${stage} run does not match the approved plan.`);
+  }
+  const { attempts } = await hostRead(route + "/stages/" + stage + "/verification");
+  return stageResult(run, attempts, stage);
+}
+
+// The handoff supplies run IDs. Only the Host supplies verdicts, attempts and candidate IDs.
+async function verifiedCandidate({ plan, runs }, approval) {
+  if (digest(plan) !== approval || plan.mode !== "draft-pr") throw new Error("Expected an approved draft PR plan.");
+  const definitions = reviewedPipelines(plan.model, plan.review_model, plan.check, plan.base);
+  if (digest(definitions) !== plan.pipeline_sha256) throw new Error("Use the approved pipeline version.");
+  let remaining = definitions.implement.stages[0].on_verify_fail.max_attempts;
+  let feedback;
+  for (const [i, round] of runs.entries()) {
+    definitions.implement.stages[0].on_verify_fail.max_attempts = remaining;
+    const work = await verifyRun(round.implementation, definitions.implement, plan.spec,
+      { ...plan, approval, ...(feedback ? { feedback } : {}) });
+    remaining -= work.attempts;
+    const candidate = work.evidence("candidate");
+    if (remaining < 0 || work.evidence("checked") !== candidate) throw new Error("Check evidence does not match.");
+    const review = await verifyRun(round.review, definitions.review, "Review the candidate against the approved spec.",
+      { ...plan, approval, candidate, ...(feedback ? { implementer_claims: work.envelope.summary } : {}) });
+    if (review.evidence("reviewed") !== candidate) throw new Error("Review evidence does not match.");
+    const verdict = review.envelope.payload?.verdict;
+    if (verdict === "approve" && i === runs.length - 1) return candidate;
+    if (verdict !== "changes_requested" || !remaining) break;
+    feedback = review.envelope.summary;
+  }
+  throw new Error("No approved candidate.");
+}
+
+async function publish(cwd, directory, plan, approval, candidate) {
+  const { repo, branch, push_to: pushTo, summary } = plan.target;
+  const crossRepo = pushTo.toLowerCase() !== repo.toLowerCase();
+  const head = "frosty/" + approval;
+  const ref = "refs/heads/" + head;
+  const git = async (...args) => (await execute("git", args, { cwd })).stdout.trim();
+  const api = async (...args) => JSON.parse((await execute("gh", ["api", "--hostname", "github.com", ...args], { cwd })).stdout);
+  const target = await api("repos/" + repo);
+  const source = crossRepo ? await api("repos/" + pushTo) : target;
+  if (crossRepo && (!source.fork || source.id === target.id || source.full_name.toLowerCase() !== pushTo.toLowerCase() ||
+      source.source?.id !== (target.source?.id ?? target.id))) {
+    throw new Error("The approved fork must be a distinct fork in the target repository network.");
+  }
+  const remote = "git@github.com:" + pushTo + ".git";
+  const tip = async () => (await git("ls-remote", "--refs", remote, ref)).split("\t")[0];
+  async function checkBase() {
+    await git("fetch", "--quiet", "--no-tags", "git@github.com:" + repo + ".git", "refs/heads/" + branch);
+    if (await git("merge-base", plan.base, "FETCH_HEAD").catch(() => "") !== plan.base) {
+      throw new Error("The target branch no longer contains the approved base. Preview again.");
+    }
+  }
+
+  await git("init", "--bare", "--quiet");
+  await checkBase();
+  // Read a bundle as data in a private bare repo. Never run Git or gh in the sender's checkout.
+  const bundle = path.join(cwd, "candidate.bundle");
+  await copyFile(path.join(directory, "candidate.bundle"), bundle);
+  await git("fetch", "--quiet", "--no-tags", bundle, "HEAD");
+  if (await git("rev-list", "--parents", "-1", "FETCH_HEAD") !== candidate + " " + plan.base) {
+    throw new Error("Bundle does not contain the reviewed commit on the approved base.");
+  }
+
+  const pulls = "repos/" + repo + "/pulls";
+  const [owner, name] = pushTo.split("/");
+  const label = owner + ":" + head;
+  function confirm(pr) {
+    if (pr.state !== "open" || pr.base.repo.id !== target.id || pr.base.ref !== branch ||
+        pr.head.repo?.id !== source.id || pr.head.ref !== head || pr.head.sha !== candidate) {
+      throw new Error("PR changed or closed. Inspect " + pr.html_url);
+    }
+    return pr.html_url;
+  }
+  const prs = await api(pulls + "?state=all&head=" + encodeURIComponent(label));
+  const existing = prs.find(pr => pr.head.repo?.id === source.id);
+  const current = await tip();
+  if (current && current !== candidate) throw new Error("Publication branch already has another commit.");
+  if (existing) {
+    if (!current) throw new Error("Publication branch is missing. Inspect " + existing.html_url);
+    return confirm(existing);
+  }
+  // The empty lease permits creation only, even if another writer raced the lookup.
+  if (!current) await git("push", "--force-with-lease=" + ref + ":", remote, candidate + ":" + ref);
+  if (await tip() !== candidate) throw new Error("Publication branch changed before draft creation.");
+  await checkBase();
+  const body = [
+    summary,
+    `Frosty ran the approved acceptance command in a clean checkout and obtained independent model review of ${candidate}.`,
+    `The change was developed against ${plan.base}. Check the diff and current CI before merging. A human decides whether to merge.`,
+  ].filter(Boolean).join("\n\n");
+  return confirm(await api(pulls, "-X", "POST", "-F", "draft=true", "-f", "base=" + branch,
+    "-f", "head=" + (crossRepo ? label : head), ...(crossRepo ? ["-f", "head_repo=" + name] : []),
+    "-f", "title=Frosty: " + plan.key, "-f", "body=" + body));
+}
+
+async function main() {
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { approve: { type: "string" } } });
+  if (positionals.length !== 1 || !values.approve) throw new Error("Use publish.mjs HANDOFF --approve SHA256");
+  const directory = path.resolve(positionals[0]);
+  const handoff = JSON.parse(await readFile(path.join(directory, "delivery.json"), "utf8"));
+  const candidate = await verifiedCandidate(handoff, values.approve);
+  const cwd = await mkdtemp(path.join(tmpdir(), "frosty-publish-"));
+  try {
+    const url = await publish(cwd, directory, handoff.plan, values.approve, candidate);
+    console.log(JSON.stringify({ url, candidate }));
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});

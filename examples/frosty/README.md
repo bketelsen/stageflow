@@ -139,6 +139,34 @@ Keep the command running. It follows the runs on the Host and prints their IDs t
 
 There are **four implementation attempts total** across check failures and review rounds. Each new implementation run gets only the remaining attempts. The JSON result lists the rounds and their verdicts. Only approval returns `reviewed_commit` and the corresponding review checkout. A scope decision or exhausted budget exits unsuccessfully. The review stage can finish successfully with a request for changes, so use the helper’s verdict for the delivery outcome. Keep the whole directory until you finish inspecting it.
 
+### Hand a reviewed commit to the draft PR publisher
+
+Use two machines or accounts. Keep the implementation and review Host without GitHub write access. On a trusted publisher, use the same version of the example from a trusted installation, a GitHub SSH identity with push access and an authenticated `gh`. Set `STAGEFLOW_URL` to an HTTPS Host URL or a loopback SSH tunnel and set `STAGEFLOW_CONTROL_TOKEN` for that Host. Keep these settings and the approved digest outside the transferred files. The publisher trusts that Host’s run history. This example assumes a trusted development VM, since stage shells can access the same user’s files. The four-attempt budget applies to the run chain the helper starts. A Host operator can start a separate chain.
+
+On the implementation VM, add the repository and target branch **before** approval. Start from a commit on that branch. Normal merges can land while the work is underway. Reusing a dry-run approval fails.
+
+```bash
+proposal=("${reviewed[@]}" --publish-to OWNER/REPO --base-branch main
+          --public-summary "Normalize labels without changing punctuation.")
+"${proposal[@]}"
+# Inspect the draft-pr plan and record the approved digest separately.
+"${proposal[@]}" --approve "$APPROVAL"
+```
+
+By default the publisher pushes a branch directly to the target. Changes to workflows, tests and build scripts are allowed within the approved scope. A push can start CI before a PR exists. Check which [GitHub Actions events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) run your code and which credentials those workflows use.
+
+For a separate push destination, add `--fork BOT/REPO` to the proposal before previewing. Use an existing fork in the same network. Review the fork’s own push workflows as well as the target’s [privileged workflows](https://docs.github.com/en/actions/reference/security/secure-use). The approved plan shows `target.push_to` either way. The optional `--public-summary` goes in the PR body. The private specification and model feedback stay out of it.
+
+The helper writes a `handoff` directory only after approval by the reviewer. Transfer its two files, `delivery.json` and `candidate.bundle`, to a private directory on the publisher. The JSON includes the specification and local paths. The bundle contains the change relative to the approved base. Treat both as private. On the publisher, use the digest from the operator’s approval.
+
+```bash
+node examples/frosty/publish.mjs "$HANDOFF" --approve "$APPROVAL"
+```
+
+The publisher reads the run IDs and checks the original tasks, pipelines, attempt counts, commit evidence and verdicts with the Host. It imports the bundle into a temporary bare repository, checks the parent and current remote base, and pushes the approved commit to a new `frosty/<approval>` branch. It opens a draft PR automatically. No candidate code runs on the publisher. The title uses the spec key, so choose a public-safe key.
+
+If interrupted, repeat the publisher command. It reuses the correct branch and open PR, and stops on a different head or a closed PR. The approved commit stays pinned to its original parent. CI and human reviewers assess compatibility with newer changes. If the target branch no longer contains the approved base, preview a new plan. The example creates unsigned commits. Check your signing and sign-off requirements before enabling publication. This pilot leaves the PR in draft for CI and human review. It never merges.
+
 ## Export and review
 
 ```bash
