@@ -174,9 +174,6 @@ async function runUiEvent(
   const detail = await deps.service.getSession(input.projectRoot, input.sessionId);
   if (detail.session.agentId !== input.agentId) throw new AgentError("agent.session_not_found");
   if (isEvalSession(detail.session)) throw new AgentError("agent.session_eval_readonly", "Eval sessions are read only");
-  const previous = await deps.service.definitionAt(input.projectRoot, input.agentId, detail.session.revision);
-  const current = detail.session.source === "console" ? (await deps.service.get(input.projectRoot, input.agentId)).definition : null;
-  const definition = current && followsConsoleEdits(detail.session, previous, current) ? current : previous;
   const kind = input.body.kind;
   if (kind !== "query" && kind !== "message" && kind !== "tool") throw new AgentError("agent.invalid", "kind must be query, message, or tool");
   const key = input.body.key;
@@ -219,7 +216,13 @@ async function runUiEvent(
   if (version !== undefined && artifact.version !== version) {
     throw new AgentError("agent.invalid", "Chat actions use the current artifact version");
   }
-  if (kind === "query") return queryEvent(deps, input.projectRoot, definition, artifact, id, actionId, args);
+  const actionDefinition = async () => {
+    const previous = await deps.service.definitionAt(input.projectRoot, input.agentId, detail.session.revision);
+    if (detail.session.source !== "console") return previous;
+    const current = (await deps.service.get(input.projectRoot, input.agentId)).definition;
+    return current && followsConsoleEdits(detail.session, previous, current) ? current : previous;
+  };
+  if (kind === "query") return queryEvent(deps, input.projectRoot, await actionDefinition(), artifact, id, actionId, args);
   const action = artifact.actions.find((item) => item.id === actionId);
   if (!action || action.type !== kind) throw new AgentError("agent.ui_action_unknown", "That action is not declared");
   const filled = await fillAction(deps, input.projectRoot, artifact, action, args);
@@ -233,7 +236,7 @@ async function runUiEvent(
     });
     return { status: 200, body: eventBody(id, "message", { text: filled.text, session }) };
   }
-  if (!action.tool || !isToolGranted(definition, action.tool)) throw new AgentError("agent.tool_not_granted");
+  if (!action.tool || !isToolGranted(await actionDefinition(), action.tool)) throw new AgentError("agent.tool_not_granted");
   const session = await deps.chat.send({
     projectRoot: input.projectRoot,
     agentId: input.agentId,
