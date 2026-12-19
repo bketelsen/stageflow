@@ -211,6 +211,12 @@ async function main() {
   if (action === "tick") return tick();
   if (action === "reviews") {
     if (!(await api()).agent.enabled) return console.log("Frosty is disabled.");
+    const { followReruns } = await import("./githubReruns.mjs");
+    await followReruns(dir, config.targets, async body => (await api("/external-approvals", body)).approval,
+      (...args) => exec("gh", [...args, "--hostname", "github.com"], "ignore", 30_000)).catch(error => {
+        console.error("Check Actions reruns:", error.message);
+        process.exitCode = 1;
+      });
     const { reviews } = await import("./review.mjs");
     const receipt = id => file("review-" + id);
     return reviews({ config, dir, exec, guest, source, withHost, page, write,

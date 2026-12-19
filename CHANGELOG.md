@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- [Inspect GitHub from Frosty and Partner](examples/frosty/README.md#inspect-github-from-chat), including Actions logs, issues, PRs, discussions, diffs and revision files. Request a failed-job rerun through Inbox.
 - [Run Frosty’s dispatch and PR review workers on the Host VM](examples/frosty/README.md#run-the-workers-on-the-host-vm) under a separate publisher account. Existing Incus workers keep their current configuration.
 - [Ask Frosty to watch a public GitHub repository](examples/frosty/README.md#ask-frosty-to-watch-repositories) directly in chat. The optional public watch mode collects new repositories anonymously and leaves the delivery roster unchanged.
 - [Delegate a private review of an existing PR](examples/frosty/README.md#review-an-existing-pr) to a Stageflow pipeline, or give a teammate a separate assignment. `read_table` can wait for a worker to change a row's status.
