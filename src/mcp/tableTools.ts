@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { defaultAgentProjectRoot } from "../agents/projectRoot.js";
 import { CatalogPathError, catalogPathErrorBody, resolveCatalogStartInput, resolveWritableCatalogRoot } from "../config/catalogRelativePath.js";
+import { sleepWithSignal } from "../effect/time.js";
 import { getRequestOwner } from "../owner/context.js";
 import { TABLE_PAGE_SIZE } from "../tables/rules.js";
 import { TableError, type TableStore } from "../tables/storePort.js";
@@ -14,6 +15,7 @@ const readSchema = z.object({
   project_root: z.string().optional(),
   table: z.string().optional(),
   where: fields.optional(),
+  wait_while: z.object({ key: name, field: name, value: z.string() }).optional(),
   after: z.string().optional(),
   limit: z.number().int().min(0).max(TABLE_PAGE_SIZE).optional(),
 });
@@ -42,15 +44,24 @@ export function registerTableTools(server: McpServer, deps: McpToolDeps): void {
   }
 
   server.registerTool("read_table", {
-    description: "Omit table to list names. Read a table for columns, keyed rows and UTC read_at. Set limit to 0 on a named table for columns only. Match all where fields exactly. Pass next_key as after even on an empty filtered page.",
+    description: "Omit table to list. limit 0 for columns. Exact where. Page via after=next_key even if empty. wait_while pauses up to 25s on a matching row here.",
     inputSchema: readSchema,
-  }, ({ project_root, table, ...input }) => call(project_root, false, async (store, root) => ({
-    ...await store.read(getRequestOwner(), root, { ...input, table: table || undefined }),
-    read_at: new Date().toISOString(),
-  })));
+  }, ({ project_root, table, wait_while, ...input }, ctx) => call(project_root, false, async (store, root) => {
+    const owner = getRequestOwner();
+    const deadline = Date.now() + 25_000;
+    for (;;) {
+      const page = await store.read(owner, root, { ...input, table: table || undefined });
+      const remaining = deadline - Date.now();
+      if (!wait_while || remaining <= 0 || !("rows" in page) ||
+          !page.rows.some(row => row.key === wait_while.key && row.values[wait_while.field] === wait_while.value)) {
+        return { ...page, read_at: new Date().toISOString() };
+      }
+      await sleepWithSignal(Math.min(1000, remaining), ctx?.mcpReq?.signal);
+    }
+  }));
 
   server.registerTool("write_table", {
-    description: "Create or extend a table with columns (name to type) and/or upsert up to 200 rows by stable key. set patches supplied fields only. on_insert sets defaults for new rows only.",
+    description: "Add typed columns or upsert 200 rows max. set patches fields by key. on_insert defaults new rows only.",
     inputSchema: writeSchema,
   }, ({ project_root, ...input }) => call(project_root, true, (store, root) => store.write(getRequestOwner(), root, input)));
 }

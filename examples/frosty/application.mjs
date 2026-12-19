@@ -12,11 +12,12 @@ const client = new Client({ name: "frosty-application", version: "1" });
 const schemas = [
   "findings", "repositories", "groups", "memberships", "relationships", "knowledge", "knowledge_scope",
   "github_watch", "github", "initiatives", "milestones", "milestone_links", "delivery_specs", "delivery_targets",
-  "delivery_requests", "delivery_history",
+  "delivery_requests", "delivery_history", "pr_reviews",
 ];
 const helpers = [
   "README.md", "application.mjs", "share.mjs", "daily.mjs", "isMain.mjs", "frosty_research.agent.yaml",
   "read_issue.function.yaml", "github.mjs", "watch.mjs", "issues.mjs", "portfolio.mjs", "operator.mjs", "frosty",
+  "review.mjs", "frosty-pr-review.pipeline.yaml", "frosty_partner.agent.yaml",
   "dispatch.mjs", "delivery.mjs", "publish.mjs", "replay.mjs", "ci.mjs", "overview.oui", "frosty_overview.function.yaml",
 ];
 const inventory = files => files.map(([name, bytes]) => createHash("sha256").update(bytes).digest("hex") + "  " + name + "\n").join("");

@@ -1,17 +1,18 @@
 import { isDeepStrictEqual } from "node:util";
 import { digest } from "./delivery.mjs";
 
+export function resolveModel(config, value) {
+  const id = Object.hasOwn(config.models, value) ? config.models[value] : value;
+  if (!id || !Object.values(config.models).includes(id)) throw Error("Unknown model. Check the operator configuration.");
+  return id;
+}
+
 export function task(config, rows, key) {
   const row = rows.get(key);
   if (!row?.spec?.trim()) throw Error("Missing draft " + key);
   const target = config.targets.find(t => t.repo.toLowerCase() === row.repo?.toLowerCase());
   if (!target) throw Error("Choose an installed owner/name for " + key);
-  function model(value) {
-    const id = Object.hasOwn(config.models, value) ? config.models[value] : value;
-    if (!id || !Object.values(config.models).includes(id)) throw Error("Unknown model for " + key);
-    return id;
-  }
-  return { key, target, spec: row.spec, model: model(row.coder || config.coder), reviewer: model(row.reviewer || config.reviewer) };
+  return { key, target, spec: row.spec, model: resolveModel(config, row.coder || config.coder), reviewer: resolveModel(config, row.reviewer || config.reviewer) };
 }
 
 export function batchId(plans) {

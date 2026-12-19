@@ -1799,3 +1799,91 @@ it("shares an inactive application, activates reports locally and keeps private 
     await close();
   }
 }, 60_000);
+
+it.each(["push", "retarget", "unchanged"])("delegates an existing fork PR and tracks the exact diff after %s", async change => {
+  const stages: StageRunInput[] = [];
+  const backend = scriptedFakeAgent([{ type: "emit", envelope: {
+    status: "success", payload: { verdict: "changes_requested" }, summary: "README:1 misses a step.", artifacts: [],
+  } }]);
+  const open = backend.openStage.bind(backend);
+  backend.openStage = input => { stages.push(input); return open(input); };
+  const { host, source, target, table, close, sample, share } = await setup(backend);
+  const repo = await initTempGitRepo();
+  const git = async (...args: string[]) => (await promisify(execFile)("git", args, { cwd: repo.root })).stdout.trim();
+  const review = () => promisify(execFile)(process.execPath, ["examples/frosty/operator.mjs", "reviews"], {
+    env: { ...process.env, FROSTY_HOME: source, PATH: source + ":" + process.env.PATH,
+      GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url." + repo.root + ".insteadOf", GIT_CONFIG_VALUE_0: "git@github.com:demo/app.git" },
+  });
+  const rows = async () => (await table(target, "read_table", { table: "pr_reviews" })).rows;
+  try {
+    await git("branch", "-M", "main");
+    const base = await git("rev-parse", "HEAD");
+    await git("clone", "--bare", repo.root, path.join(source, "sources/demo/app.git"));
+    await git("clone", repo.root, path.join(source, "app"));
+    await writeFile(path.join(repo.root, "README"), "patch\n");
+    await git("add", "README");
+    await git("commit", "-m", "PR");
+    const head = await git("rev-parse", "HEAD");
+    await git("update-ref", "refs/pull/54/head", head);
+    await git("reset", "--hard", base);
+    await git("commit", "--allow-empty", "-m", "advance main");
+    await writeFile(path.join(source, "incus"), '#!/bin/sh\nshift 8\nexec "$@"\n', { mode: 0o700 });
+    await writeFile(path.join(source, "gh"), `#!/bin/sh
+test "$1" = api && test "$2" = repos/demo/app/pulls/54 || exit 1
+sha=${head}
+branch=main
+if test -e "$FROSTY_HOME/seen"; then
+  if test "${change}" = push; then sha=${base}; fi
+  if test "${change}" = retarget; then branch=next; fi
+fi
+touch "$FROSTY_HOME/seen"
+echo '{"repo":"demo/app","branch":"'"$branch"'","head":"'"$sha"'","state":"open"}'
+`, { mode: 0o700 });
+    let reviewPipeline;
+    if (change === "unchanged") {
+      const pipeline = parse(await readFile("examples/frosty/frosty-pr-review.pipeline.yaml", "utf8"));
+      const result = await mcpCall(host.url, "write_pipeline", {
+        project_root: target, directory: "pipelines", mode: "create", id: pipeline.id, pipeline, model: "review/test",
+      });
+      expect(result.isError).toBe(false);
+      reviewPipeline = result.payload.pipelinePath;
+    }
+    await writeFile(path.join(source, "targets.json"), JSON.stringify([{ repo: "demo/app", branch: "main" }]));
+    await writeFile(path.join(source, "operator.json"), JSON.stringify({
+      vm: "test", user: "test", project: target, base: host.url, tokenFile: "/dev/null", sources: source,
+      models: { independent: "review/test" }, prReviewer: "independent", reviewPipeline,
+    }));
+    await share("sample", sample);
+    await share("install", sample, target, "local/test");
+    await fetch(host.url + "/api/agents/frosty/enable?project_root=" + encodeURIComponent(target), { method: "POST" });
+    await review();
+    await table(target, "write_table", { table: "pr_reviews", rows: [
+      { key: "first", set: { repo: "demo/app", number: 54, focus: "Check coverage", status: "requested" } },
+    ] });
+    const watch = table(target, "read_table", { table: "pr_reviews",
+      wait_while: { key: "first", field: "status", value: "requested" } });
+    await review();
+    const status = change === "unchanged" ? "finished" : "outdated";
+    expect(["running", status]).toContain((await watch).rows[0].values.status);
+    const [result] = await rows();
+    expect(result.values).toMatchObject({ head, merge_base: base, status, reviewed_ref: "demo/app#54", reviewer: "independent", model: "review/test",
+      verdict: "changes_requested", summary: "README:1 misses a step." });
+    expect(stages).toHaveLength(1);
+    expect(await git("-C", stages[0]!.roots.cwd, "rev-parse", "HEAD")).toBe(head);
+    expect(await git("-C", stages[0]!.roots.cwd, "remote")).toBe("");
+    expect(await git("-C", path.join(source, "app"), "rev-parse", "HEAD")).toBe(base);
+    await table(target, "write_table", { table: "pr_reviews", rows: [{ key: result.key, set: { status: "running" } }] });
+    await review();
+    expect(stages).toHaveLength(1);
+    expect((await rows())[0].values.run_id).toBe(result.values.run_id);
+    await table(target, "write_table", { table: "pr_reviews", rows: [{ key: result.key, set: { number: 55, status: "requested" } }] });
+    await expect(review()).rejects.toThrow(/new request/);
+    expect((await rows())[0].values).toMatchObject({ status: "inspect", reviewed_ref: "demo/app#54" });
+    await table(target, "write_table", { table: "pr_reviews", rows: [{ key: "unknown", set: { repo: "other/repo", number: 54, status: "requested" } }] });
+    await expect(review()).rejects.toThrow();
+    expect(stages).toHaveLength(1);
+  } finally {
+    await repo.cleanup();
+    await close();
+  }
+}, 60_000);

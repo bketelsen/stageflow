@@ -2,4 +2,6 @@
 set -eu
 umask 077
 export FROSTY_HOME="${FROSTY_HOME:-$HOME/.local/share/frosty}"
-exec flock -n -E 75 "$FROSTY_HOME/operator.lock" node "$(dirname "$(realpath "$0")")/operator.mjs" "$@"
+lock=operator
+if [ "${1:-}" = reviews ]; then lock=reviews; fi
+exec flock -n -E 75 "$FROSTY_HOME/$lock.lock" node "$(dirname "$(realpath "$0")")/operator.mjs" "$@"

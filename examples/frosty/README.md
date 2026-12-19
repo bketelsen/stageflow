@@ -188,6 +188,23 @@ Run `systemctl --user daemon-reload` and `systemctl --user enable --now frosty-w
 - Read `last_pass` on the `worker` row to see when the most recent pass finished, even with all watches paused or a repository error. A disabled agent skips the pass and logs why. A stale timestamp can also mean the Host was unreachable. Check the journal before assuming the timer stopped.
 - Read `last_success`, `next_due`, `attention` and `error` together. On fetch failure the old snapshot remains, other repositories continue and the process exits unsuccessfully. The next tick retries. If the Host itself is unavailable, check the service log. Ask Frosty to pause a watch to stop future checks. The worker never changes `findings`.
 
+## Review an existing PR
+
+“Can you have someone review demo#54?” starts a private review of an open PR in the operator roster. No new implementation, approval prompt or GitHub write is involved. Ask for a focus such as “check the public wrapper and error paths.” An opinion in the report has no effect on GitHub approvals. Ask for changes separately through [delivery](#dispatch-a-batch-from-chat).
+
+1. Configure the [operator](#configure-the-operator), install the current Frosty instructions and give Frosty `tables` and `runs.read`. Set `prReviewer` in `operator.json` to a key in the local `models` map. It defaults to `reviewer`. Optional per-request overrides accept aliases or their configured full ids.
+2. Run `frosty reviews` once to initialize `pr_reviews`, then run it every 15 seconds in a separate user timer. Use the same workstation environment as dispatch. Allow the command to run until each review finishes. It has its own lock. When the workstation is offline requests stay queued.
+3. The worker uses [frosty-pr-review.pipeline.yaml](frosty-pr-review.pipeline.yaml) with the local model filled in. To expose and customize it under **Pipelines**, save this YAML with a top-level model in the project's pipeline catalog and set `reviewPipeline` to the catalog-relative path in `operator.json`. Keep the inline `review` stage, its verdict contract and the `reviewed` commit check. The worker supplies a checkout and a task containing the PR number, repository, merge base, head and optional focus. Model overrides use an inline copy.
+4. Follow the run from **Pipeline runs** or ask Frosty for its result. An open PR with the same head, branch and merge base at completion is `finished`. A changed diff, retarget or closed PR is `outdated`. If GitHub cannot confirm the current state, the result is `unconfirmed`. Check the head again before acting on an old review.
+
+The worker fetches the PR ref (including forks) and its current target branch on the workstation. Only Git objects missing from the VM clone cross to a fresh checkout under `.frosty-review-*/`. Ignore these directories in the project’s Git configuration. They contain repository data, including private code when reviewing a private repository. The selected model can see that code. Review is static by instruction. The VM account has the usual stage tools and filesystem access. The final check confirms the tracked tree and head. Keep GitHub credentials on the workstation.
+
+For each explicit request Frosty writes a new `pr_reviews` key with `repo`, numeric `number`, optional `focus` and `reviewer`, and `status` set to `requested`. Keep inputs stable. Use a new key for corrections. The worker records the reviewed ref, hashes, model, run id, verdict and summary. On restart it follows the saved run. If a start was interrupted before its id was saved, inspect Runs first. A pending request is no reason to submit a duplicate. Follow the original key using [wait_while](../../docs/mcp.md#table-tools), then `wait_run`.
+
+### Delegate other assignments
+
+Create [Frosty Partner](frosty_partner.agent.yaml) in the same project, choose a local model, enable it and add `sub_agents: [frosty_partner]` to Frosty. Start a new chat. Try “Have your partner compare the run evidence with the milestone, read only” or “Delegate drafting those two specs and show me what was saved.” The [sub-agent](../../docs/agent-runtime.md#sub-agents) uses its own grants. It can work with tables, runs and reports. Table access includes the request queues. Keep the separate Research agent for issues that need isolated reading.
+
 ## Dispatch a batch from chat
 
 Ask Frosty to draft independent changes, one short space-free key per PR. Include the desired outcome, scope and acceptance evidence. Try “Submit these two tasks as a rehearsal. Use flash for the first and keep the default reviewer.” A draft alone never starts a delivery. When you're ready to publish, request a **new** batch in draft-pr mode.
