@@ -15,6 +15,10 @@ Frosty helps an operator decide what matters across repositories, understand why
 | 7 | Make the dashboard and conversation actionable | [Daily review](../../examples/frosty/README.md#set-up-a-daily-review) opens editable chat drafts for direction, evidence, alerts and delivery. [Dispatch](../../examples/frosty/README.md#dispatch-a-batch-from-chat) accepts per-task model choices, shows an exact batch in Inbox and records results. |
 | 8 | Share the application and generalize routines | [Package and update](../../examples/frosty/README.md#package-and-update-frosty) the agent, empty schemas and reusable table reports. Activate and schedule locally. GitHub collection and delivery still use operator workers. |
 
+## Work that starts outside Frosty
+
+[Review existing PRs and delegate](../../examples/frosty/README.md#review-an-existing-pr) directly. A private review needs no implementation or publication. The reviewer inspects the diff and returns a verdict with evidence. A separate project agent can take a scoped assignment, update records and create reports. Keep flagged issue text in Research. An actual change to a repository still follows the delivery path.
+
 ## Where to resume
 
 The live portfolio keeps the original 40 repositories. Two archived operations repositories remain historical. The 38 active repositories have watches and local checks. One workstation worker dispatches approved tasks serially. Start at **Agents → Frosty → Live reports → Daily review**. Check watch freshness, choose an outcome with the operator, review the exact proposal in Inbox and leave the merge to a human. A repository can matter to a decision even if the operator never intends to run a delivery there. The example installer starts empty. Local model choices, batch launcher and publisher setup belong to the installation.

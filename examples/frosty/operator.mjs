@@ -201,6 +201,15 @@ async function main() {
   mkdirSync(state, { recursive: true, mode: 0o700 });
   const [action, ...args] = process.argv.slice(2);
   if (action === "tick") return tick();
+  if (action === "reviews") {
+    if (!(await api()).agent.enabled) return console.log("Frosty is disabled.");
+    const { reviews } = await import("./review.mjs");
+    const receipt = id => file("review-" + id);
+    return reviews({ config, dir, exec, guest, source, withHost, page, write,
+      load: id => existsSync(receipt(id)) ? read(receipt(id)) : undefined,
+      save: (id, data) => save(receipt(id), data),
+    });
+  }
   if (action === "list") {
     for (const [key, v] of await page("delivery_specs")) console.log(key, v.repo, v.coder || config.coder, v.reviewer || config.reviewer);
     for (const [, v] of await page("delivery_history")) console.log(v.draft, v.status, v.url || "");
@@ -213,7 +222,7 @@ async function main() {
     console.log("Review the full batch. To approve, run frosty run " + batchId(plans));
     return;
   }
-  if (action !== "run" || args.length !== 1 || !/^[a-f0-9]{64}$/.test(args[0])) throw Error("Use list, tick, preview [--dry-run] KEY... or run DIGEST.");
+  if (action !== "run" || args.length !== 1 || !/^[a-f0-9]{64}$/.test(args[0])) throw Error("Use list, tick, reviews, preview [--dry-run] KEY... or run DIGEST.");
   const plans = read(file(args[0]));
   if (batchId(plans) !== args[0]) throw Error("Preview changed.");
   if (!await run(plans)) process.exitCode = 1;

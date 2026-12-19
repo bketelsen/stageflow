@@ -380,6 +380,8 @@ Split imports into batches of up to 200 rows and 1 MiB of JSON for `columns` and
 
 **`read_table`** with `{}` lists table names. With `{"table":"findings","where":{"status":"deferred"}}` it returns the columns and matching rows as `{key, values}` in key order. Use the UTC timestamp `read_at` to date a report. Omit `where` for all rows. Every filter must match exactly. The default page size is 50 (1–200). For a named table, `{"table":"findings","limit":0}` returns the columns with `rows: []` and no cursor, without reading any records. Each ordinary page examines at most 200 candidate rows. **Continue whenever the result includes `next_key`, even if `rows` is empty.** Send it as `after` with the same query. Table listings use the same pagination.
 
+To follow a worker, include `"wait_while":{"key":"job-7","field":"status","value":"requested"}` in a read of the page containing that key. While its string field has this value, the Host checks the same page about once a second for up to 25 seconds. It returns the latest page, including on timeout. Missing keys or changed values return immediately. Locate the row first with stable filters and reuse the same `after`. If concurrent updates move the row off the page, look it up again.
+
 Pilot data lives under `$STAGEFLOW_HOME/tables/` in a SQLite file per owner and canonical project path. Moving the project changes its storage key. Both `sf backup` and `sf archive` include these files. See [table recovery](data-directory.md#back-up-archive-or-export) for restore behavior and path requirements.
 
 ### Artifact tools {#artifact-tools}
