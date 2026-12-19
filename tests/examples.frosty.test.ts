@@ -1620,7 +1620,7 @@ it("collects private repos only by explicit visibility and keeps cross-owner rea
   }
 });
 
-it("dispatches only the operator-approved batch and resumes without repeating finished work", async () => {
+it.each(["incus", "sudo"])("dispatches only the operator-approved batch and resumes without repeating finished work via %s", async transport => {
   const stages: StageRunInput[] = [];
   const backend = scriptedFakeAgent([{}, { verdict: "approve" }, {}, { verdict: "approve" }].map(payload => ({
     type: "emit" as const, envelope: { status: "success", payload, summary: "Fixed README.", artifacts: [] },
@@ -1653,10 +1653,12 @@ it("dispatches only the operator-approved batch and resumes without repeating fi
     await git("clone", "--bare", repo.root, path.join(source, "sources/demo/app.git"));
     await git("clone", repo.root, path.join(source, "app"));
     await git("-C", repo.root, "commit", "--allow-empty", "-m", "advance main");
-    await writeFile(path.join(source, "incus"), '#!/bin/sh\nshift 8\nexec "$@"\n', { mode: 0o700 });
+    await writeFile(path.join(source, transport), transport === "sudo"
+      ? '#!/bin/sh\ntest "$1 $2 $3 $4 $5" = "-n -H -u test --" || exit 1\nshift 5\nexec "$@"\n'
+      : '#!/bin/sh\nshift 8\nexec "$@"\n', { mode: 0o700 });
     await writeFile(path.join(source, "targets.json"), JSON.stringify([{ repo: "demo/app", branch: "main", check: "grep -q fixed README" }]));
     await writeFile(path.join(source, "operator.json"), JSON.stringify({
-      vm: "test", user: "test", project: target, base: host.url, localUrl: host.url, tokenFile: "/dev/null",
+      ...(transport === "sudo" ? { transport } : { vm: "test" }), user: "test", project: target, base: host.url, localUrl: host.url, tokenFile: "/dev/null",
       node: process.execPath, helper: path.resolve("examples/frosty/delivery.mjs"), sources: source,
       models: { standard: "local/test", flash: "other/flash", independent: "review/test" }, coder: "standard", reviewer: "independent",
     }));

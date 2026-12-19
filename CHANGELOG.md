@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- [Run Frosty’s dispatch and PR review workers on the Host VM](examples/frosty/README.md#run-the-workers-on-the-host-vm) under a separate publisher account. Existing Incus workers keep their current configuration.
 - [Ask Frosty to watch a public GitHub repository](examples/frosty/README.md#ask-frosty-to-watch-repositories) directly in chat. The optional public watch mode collects new repositories anonymously and leaves the delivery roster unchanged.
 - [Delegate a private review of an existing PR](examples/frosty/README.md#review-an-existing-pr) to a Stageflow pipeline, or give a teammate a separate assignment. `read_table` can wait for a worker to change a row's status.
 - [Package Frosty and update an installation](examples/frosty/README.md#package-and-update-frosty). The Host previews and applies compatible table and agent changes. Pick reports and schedule them locally. Agent pages now link to their live reports.
