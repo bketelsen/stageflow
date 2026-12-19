@@ -435,7 +435,7 @@ Never publish secrets. Text kinds are UTF-8-checked and scrubbed before store. *
 | `library.name` | `stageflow`. Another name is `artifact.invalid_shape` |
 | `library.version` | `1.0.0`, the current library. Publish accepts only that version. An older stored version is reported as needing migration when it is rendered |
 | `program` | OpenUI Lang text, at most 128 KiB, at most 2,000 statements, at most 64 `Query` calls, and at most 20 levels of nesting. Over the byte cap is `413` `artifact.too_large` |
-| `bindings` | At most 8. `id` matches `^[a-z][a-z0-9_]{0,31}$` and is unique. `function` is a function id. `args` is a JSON object of at most 8 KiB |
+| `bindings` | At most 12. `id` matches `^[a-z][a-z0-9_]{0,31}$` and is unique. `function` is a function id. `args` is a JSON object of at most 8 KiB |
 | `refresh.on_view` | Optional boolean. Omitted means the console refreshes when the artifact is opened. `false` skips that open refresh. Automatic refresh while the tab is open still follows `auto_seconds` |
 | `refresh.ttl_seconds` | Optional integer of at least 30. Omitted means 300 seconds. A snapshot is fresh while its age is less than or equal to this TTL |
 | `refresh.auto_seconds` | Optional integer of at least 30. When set, a visible console tab repeats the stale check on that interval |

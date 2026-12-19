@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { digest, withHost as connect } from "./delivery.mjs";
-import { batchId, processRequest, task } from "./dispatch.mjs";
+import { batchId, historyColumns, processRequest, requestColumns, task } from "./dispatch.mjs";
 
 const dir = resolve(process.env.FROSTY_HOME || ".frosty");
 const read = file => JSON.parse(readFileSync(file, "utf8"));
@@ -22,7 +22,18 @@ function save(path, data) {
 
 function exec(command, args, input = "ignore", timeout, env = process.env, output = "pipe") {
   const result = spawnSync(command, args, { env, encoding: "utf8", stdio: [input, output, "inherit"], maxBuffer: 8 * 1024 * 1024, timeout });
-  if (result.status !== 0) throw Error(command + " failed. Check the operator log and Stageflow runs.");
+  if (result.status !== 0) {
+    const error = Error(command + " failed. Check the operator log and Stageflow runs.");
+    if (args.includes("--receipt") && result.stdout) {
+      try {
+        const { failure, rounds, verdict } = JSON.parse(result.stdout);
+        if (failure) error.receipt = failure;
+        else if (rounds?.length) error.receipt = { run_id: rounds.at(-1).review,
+          error: verdict === "needs_scope" ? "Review needs a scope decision." : "Review requested changes after the last correction." };
+      } catch { /* The helper stopped without a receipt. */ }
+    }
+    throw error;
+  }
   return result.stdout?.trim();
 }
 
@@ -73,7 +84,7 @@ function delivery(t, dry, approval) {
     exec "$@"
   `, "delivery", config.tokenFile, config.node, config.helper, project, source(target), key,
   "--model", model, "--review-model", reviewer, "--check", target.check,
-  ...(dry ? [] : ["--publish-to", target.repo, "--base-branch", target.branch]), ...(approval ? ["--approve", approval] : [])]));
+  ...(dry ? [] : ["--publish-to", target.repo, "--base-branch", target.branch]), ...(approval ? ["--approve", approval, "--receipt"] : [])]));
   if (!approval && out.plan.spec !== spec) throw Error("Draft changed during preview.");
   return out;
 }
@@ -87,7 +98,7 @@ function publish(id) {
         guest(["cat", join(project, ".frosty-dry-run-" + id, "handoff", name)], "ignore", 180_000, fd);
       } finally { closeSync(fd); }
     }
-    return JSON.parse(exec(process.execPath, [join(import.meta.dirname, "publish.mjs"), handoff, "--approve", id], "ignore", undefined, {
+    return JSON.parse(exec(process.execPath, [join(import.meta.dirname, "publish.mjs"), handoff, "--approve", id, "--receipt"], "ignore", undefined, {
       ...process.env, STAGEFLOW_CONTROL_TOKEN: token, STAGEFLOW_URL: base,
     }));
   } finally { rmSync(handoff, { recursive: true, force: true }); }
@@ -130,49 +141,77 @@ async function preview(keys, dry) {
   return plans;
 }
 
-async function run(plans) {
-  const rows = await page("delivery_specs");
-  const tasks = plans.map(({ plan, approval }) => {
+async function run(plans, stopped = () => false) {
+  await withHost(call => call("write_table", { project_root: project, table: "delivery_history", columns: historyColumns }));
+  const complete = ["dry run approved", "ready for human review", "draft"];
+  let ok = true;
+  for (const { plan, approval } of plans) {
+    if (await stopped()) return "withdrawn";
     const receipt = file(approval) + ".result";
     const prior = existsSync(receipt) && read(receipt);
-    if (prior && ["dry run approved", "ready for human review"].includes(prior.status)) return { prior, approval };
-    const t = task(config, rows, plan.key);
-    const dry = plan.mode === "dry-run";
-    if (delivery(t, dry).approval !== approval) throw Error("Preview again. Plan changed for " + t.key);
-    return { t, dry, approval };
-  });
-  let ok = true;
-  for (const { t, dry, approval, prior } of tasks) {
-    if (prior) {
-      await write("delivery_history", approval, prior);
+    const mirror = async set => {
+      // A long child process can outlast the HTTP connection. Only replay the same keyed receipt.
+      const update = () => write("delivery_history", approval, set);
+      await update().catch(update).catch(() => {
+        if (complete.includes(set.status)) ok = false;
+        console.error("History unavailable. See " + receipt);
+      });
+    };
+    if (prior && complete.includes(prior.status)) {
+      await mirror(prior);
       continue;
     }
     if (!(await api()).agent.enabled) throw Error("Frosty is disabled.");
-    const receipt = file(approval) + ".result";
+    const repo = plan.target?.repo ?? config.targets.find(t => source(t) === plan.repository)?.repo ?? "";
+    let run_id = prior?.run_id || "";
     const record = async (status, extra = {}) => {
-      const set = { draft: t.key, repo: t.target.repo, coder: t.model, reviewer: t.reviewer, status, updated_at: new Date().toISOString(), ...extra };
+      const set = { draft: plan.key, repo, coder: plan.model, reviewer: plan.review_model, status, error: "",
+        url: prior?.url || "", run_id, updated_at: new Date().toISOString(), ...extra };
       save(receipt, set);
-      await write("delivery_history", approval, set).catch(() => console.error("History unavailable. See " + receipt));
+      await mirror(set);
     };
-    let stage = "implementation or review";
+    const dry = plan.mode === "dry-run";
+    let stage = "preflight";
+    let reviewed_commit = prior?.reviewed_commit || "";
     try {
-      await record("starting");
-      const result = delivery(t, dry, approval);
-      if (!result.reviewed_commit || result.approval !== approval) throw Error("Review did not approve.");
-      const reviewed_commit = result.reviewed_commit;
+      if (!reviewed_commit) {
+        const rows = await page("delivery_specs");
+        let t;
+        try { t = task(config, rows, plan.key); } catch { /* Draft or configuration changed. */ }
+        if (!t || delivery(t, dry).approval !== approval) {
+          await record("needs fresh approval", { error: "Check draft, models and base, then resubmit this task." });
+          ok = false;
+          continue;
+        }
+        run_id = "";
+        await record("starting");
+        if (await stopped()) {
+          await record("withdrawn");
+          return "withdrawn";
+        }
+        stage = "implementation or review";
+        const result = delivery(t, dry, approval);
+        if (!result.reviewed_commit || result.approval !== approval) throw Error("Review did not approve.");
+        reviewed_commit = result.reviewed_commit;
+        run_id = result.rounds.at(-1).review;
+      }
       if (dry) {
         await record("dry run approved", { reviewed_commit });
-        console.log(t.key, reviewed_commit);
+        console.log(plan.key, reviewed_commit);
       } else {
         stage = "publication or CI";
         await record("publishing", { reviewed_commit });
+        if (prior?.reviewed_commit && await stopped()) {
+          await record("withdrawn", { reviewed_commit });
+          return "withdrawn";
+        }
         const pr = publish(approval);
         await record(pr.draft ? "draft" : "ready for human review", { reviewed_commit, url: pr.url });
-        console.log(t.key, pr.url);
+        console.log(plan.key, pr.url);
       }
     } catch (error) {
-      await record("inspect " + stage);
-      console.error(t.key, error.message);
+      await record("inspect " + stage, { reviewed_commit, error: "Check " + stage + " in Runs and the worker log.", ...error.receipt });
+      console.error(plan.key, error.message);
       ok = false;
     }
   }
@@ -183,16 +222,17 @@ async function tick() {
   if (!(await api()).agent.enabled) return console.log("Frosty is disabled.");
   const table = "delivery_requests";
   await withHost(call => call("write_table", {
-    project_root: project, table, columns: { drafts: "string", mode: "string", status: "string", batch: "string", session: "string", error: "string" },
+    project_root: project, table, columns: requestColumns,
   }));
   for (const [key, values] of await page(table)) {
     if (!["requested", "pending", "running", "retry"].includes(values.status)) continue;
     const progress = patch => write(table, key, { error: "", ...patch });
     try {
       const result = await processRequest(key, values, {
-        project, preview, run, progress,
+        project, preview, run, progress, current: async k => (await page(table)).get(k),
         load: k => existsSync(job(k)) ? read(job(k)) : undefined,
         save: (k, data) => save(job(k), data),
+        withdraw: requestId => api("/external-approvals/withdraw", { requestId }),
         ask: async body => (await api("/external-approvals", body)).approval,
       });
       if (values.error || result.status !== values.status || values.session !== result.session || values.batch !== result.batch) await progress(result);

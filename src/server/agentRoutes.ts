@@ -255,6 +255,17 @@ const routes: Route[] = [
   },
   {
     method: "POST",
+    pattern: /^\/api\/agents\/([^/]+)\/external-approvals\/withdraw$/,
+    handle: async (ctx) => {
+      const body = await readBody(ctx.req);
+      await agentCall(() => ctx.host.service.withdrawExternalApproval(
+        ctx.projectRoot, ctx.params[0]!, requireText(body.requestId, "requestId"),
+      ));
+      ctx.json(ctx.res, 200, { ok: true });
+    },
+  },
+  {
+    method: "POST",
     pattern: /^\/api\/agents\/([^/]+)\/external-approvals$/,
     handle: async (ctx) => {
       const body = await readBody(ctx.req);

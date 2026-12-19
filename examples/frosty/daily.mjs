@@ -1,15 +1,19 @@
 import { isDeepStrictEqual } from "node:util";
 import { parse } from "yaml";
 import { defaults, watchColumns } from "./watch.mjs";
+import { historyColumns, requestColumns } from "./dispatch.mjs";
+import { reviewColumns } from "./review.mjs";
 
 const sections = [
+  ["delivery_requests", "Delivery requests", requestColumns, ["key", "drafts", "mode", "status", "withdraw", "error"]],
+  ["pr_reviews", "Pull request reviews", reviewColumns, ["key", "repo", "number", "status", "verdict", "summary", "run_id", "error"]],
   ["initiatives", "Direction", "title goal_ref outcome status capacity", ["title", "goal_ref", "outcome", "status", "capacity"]],
   ["milestones", "Milestones", "initiative title acceptance status evidence prerequisites", ["title", "status", "acceptance", "evidence", "prerequisites"]],
   ["milestone_links", "Related work", "milestone ref relation url", ["milestone", "relation", "ref"]],
   ["findings", "Decisions", "status reason revisit evidence", ["key", "status", "reason", "revisit"]],
   ["delivery_specs", "Delivery drafts", "repo spec coder reviewer", ["key", "repo", "coder", "reviewer", "spec"]],
-  ["delivery_history", "Delivery history", "draft repo coder reviewer status url reviewed_commit updated_at", ["draft", "repo", "status", "url", "updated_at"]],
-  ["github_watch", "Repository watches", "", ["key", "attention", "last_success", "next_due"]],
+  ["delivery_history", "Delivery history", historyColumns, ["draft", "repo", "status", "error", "url", "run_id", "updated_at"]],
+  ["github_watch", "Repository watches", watchColumns, ["key", "attention", "last_success", "next_due"]],
   ["delivery_targets", "Local checks", "repo branch check baseline checked_at visibility", ["repo", "branch", "check", "baseline", "checked_at"]],
 ];
 
@@ -18,6 +22,8 @@ const actions = [
   ["evidence", "Check progress", "Read the latest milestones and linked work. What evidence is missing and what should we check next?"],
   ["triage", "Review alerts", "Which repository alerts need attention? Check watch freshness and earlier decisions before recommending action."],
   ["delivery", "Review drafts", "List current drafts, target branches, checks and model choices. Compare to the milestones. Do not start work."],
+  ["queues", "Check queues", "Check delivery requests, receipts and PR reviews. Show what needs me, with links, errors and next steps. Read only."],
+  ["withdraw", "Withdraw a batch", "Show active batches and ask me which request key to withdraw. Wait for my choice before changing anything."],
 ].map(([id, label, template]) => ({ id, label, template, type: "message" }));
 
 function format(page, table, fields, filter) {
@@ -58,7 +64,7 @@ export function dailyView() {
   const cards = [];
   const program = [];
   for (const [table, title, , fields] of sections) {
-    const id = "daily_" + table;
+    const id = "daily_" + table + (table === "delivery_history" ? "_v2" : "");
     const watch = table === "github_watch";
     const args = watch ? { filter: "attention" } : {};
     const properties = watch ? { filter: { type: "string", enum: ["all", "attention"] } } : {};
@@ -133,7 +139,7 @@ export async function onboard(call, repositories, everyHours = 1) {
 
 export async function daily(call, request, project, replace) {
   for (const [table, , fields] of sections) {
-    const columns = fields ? Object.fromEntries(fields.split(" ").map(f => [f, "string"])) : watchColumns;
+    const columns = typeof fields === "string" ? Object.fromEntries(fields.split(" ").map(f => [f, "string"])) : fields;
     await call("write_table", { table, columns });
   }
   return activateReport(call, request, project, { id: "daily", title: "Frosty · Daily review", ...dailyView() }, replace);

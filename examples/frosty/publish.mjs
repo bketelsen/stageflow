@@ -195,6 +195,17 @@ async function publish(cwd, directory, plan, { candidate, branchApproval, remain
     return pr;
   }
   async function finish(pr) {
+    try {
+      return await follow(pr);
+    } catch (error) {
+      const reason = ["CI did not pass", "Timed out waiting for CI", "No active checks reported",
+        "PR is still a draft", "PR changed or closed", "The target branch no longer contains the approved base"]
+        .find(prefix => error.message.startsWith(prefix));
+      error.receipt = { url: "https://github.com/" + repo + "/pull/" + pr.number, error: reason || "Check the PR and publisher log." };
+      throw error;
+    }
+  }
+  async function follow(pr) {
     confirm(pr);
     const gh = async (action, ...args) => (await execute("gh", [
       "pr", action, String(pr.number), "--repo", "github.com/" + repo, ...args,
@@ -261,7 +272,7 @@ async function publish(cwd, directory, plan, { candidate, branchApproval, remain
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    approve: { type: "string" }, "preview-rebase": { type: "string" }, "allow-approved-head": { type: "string" },
+    approve: { type: "string" }, receipt: { type: "boolean" }, "preview-rebase": { type: "string" }, "allow-approved-head": { type: "string" },
   } });
   if (positionals.length !== 1 || !values.approve || values["preview-rebase"] === "") {
     throw new Error("Use publish.mjs HANDOFF --approve SHA256 [--preview-rebase FILE] [--allow-approved-head SHA]");
@@ -273,6 +284,9 @@ async function main() {
   try {
     const result = await publish(cwd, directory, handoff.plan, verified, values["preview-rebase"], values["allow-approved-head"]);
     console.log(JSON.stringify({ ...result, candidate: verified.candidate }));
+  } catch (error) {
+    if (values.receipt && error.receipt) console.log(JSON.stringify({ failure: error.receipt }));
+    throw error;
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

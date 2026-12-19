@@ -393,6 +393,8 @@ export async function attachIsolatedMcp(
     },
   ];
   const eventBus = createEventBus();
+  // A lazy adapter with cached tool metadata defers connection until first use and emits no startup status.
+  if (options?.lifecycle === "lazy") return { extensionFactories, eventBus, connecting: undefined };
   const { connecting, cancel } = waitForIsolatedMcpConnect(
     snapshot,
     mcpStatusSourceFromEvents(eventBus),

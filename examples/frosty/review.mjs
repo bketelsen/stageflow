@@ -7,7 +7,7 @@ import { parse } from "yaml";
 import { digest, stageResult, waitForAttempt } from "./delivery.mjs";
 
 const table = "pr_reviews";
-const reviewColumns = {
+export const reviewColumns = {
   repo: "string", number: "number", focus: "string", reviewer: "string", model: "string", status: "string",
   reviewed_ref: "string", branch: "string", head: "string", merge_base: "string", run_id: "string", verdict: "string", summary: "string", error: "string",
 };
@@ -90,7 +90,7 @@ async function review(call, ops, key, row) {
     const checkout = ".frosty-review-" + randomUUID();
     const refs = prepare(ops, target, number, checkout);
     const task = { id: "review-pr", goal: "Independently review " + repo + "#" + number, input: { repo, number, focus, ...refs } };
-    job = { request, checkout, model, reviewer, ...refs };
+    job = { request, checkout, model, reviewer, ...refs, cleanup: config.cleanReviewCheckouts === true };
     save(id, job);
     const started = await call("start_run", { project_root: project, pipeline, task, checkout, git_sha: refs.head });
     job.run_id = started.runId;
@@ -122,6 +122,24 @@ async function review(call, ops, key, row) {
     report.summary = "Read the full review in the run envelope.";
   }
   await write(table, key, report).catch(retry);
+  if (job.cleanup && /^\.frosty-review-[0-9a-f-]{36}$/.test(job.checkout)) {
+    try {
+      ops.guest(["bash", "-ec", `
+        cd "$1"
+        test -e "$2" || exit 0
+        test ! -L "$2" && test -d "$2/.git" || exit 1
+        test "$(git -C "$2" rev-parse HEAD)" = "$3"
+        refs=$(git -C "$2" for-each-ref)
+        test -z "$refs"
+        changes=$(git -C "$2" status --porcelain --ignored)
+        test -z "$changes"
+        rm -r -- "$2"
+      `, "cleanup", project, job.checkout, head], "ignore", 60_000);
+    } catch {
+      console.error("Review saved. Inspect checkout " + job.checkout);
+    }
+    save(id, { ...job, cleanup: false });
+  }
 }
 
 export async function reviews(ops) {

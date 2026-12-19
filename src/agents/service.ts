@@ -1472,12 +1472,14 @@ export class AgentService {
       this.exclusive(projectRoot, async () => {
         const approval = await this.store.getApproval(this.owner(), approvalId);
         if (!approval) return;
-        await this.sessionInProject(projectRoot, approval.sessionId);
-        await this.lifecycle.closeApproval(approvalId);
-        const session = await this.store.getSession(this.owner(), approval.sessionId);
-        if (session?.status === "waiting") await this.store.updateSession(this.owner(), session.id, { status: "open" }, this.iso());
+        await this.closeApprovalUnlocked(await this.sessionInProject(projectRoot, approval.sessionId), approvalId);
       }),
     );
+  }
+
+  private async closeApprovalUnlocked(session: AgentSession, approvalId: string): Promise<void> {
+    await this.lifecycle.closeApproval(approvalId);
+    if (session.status === "waiting") await this.store.updateSession(this.owner(), session.id, { status: "open" }, this.iso());
   }
 
   /**
@@ -1640,6 +1642,15 @@ export class AgentService {
       const definition = await this.effectiveDefinition(projectRoot, session);
       if (!canApprove(definition, { kind: "operator" })) throw new AgentError("agent.approval_forbidden");
       return this.recordApproval(session.id, { tool, payload }, payloadHash, definition);
+    });
+  }
+
+  async withdrawExternalApproval(projectRoot: string, agentId: string, requestId: string): Promise<void> {
+    await this.exclusive(projectRoot, async () => {
+      const [session] = await this.listSessionsForRef(projectRoot, agentId, "external", requestId, 1);
+      if (!session) return;
+      const approval = (await this.store.listApprovals(this.owner(), session.id)).find(a => a.tool.startsWith("external:"));
+      if (approval) await this.closeApprovalUnlocked(session, approval.id);
     });
   }
 

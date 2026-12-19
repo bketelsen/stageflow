@@ -1,6 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
 import { digest } from "./delivery.mjs";
 
+export const requestColumns = {
+  drafts: "string", mode: "string", status: "string", batch: "string", session: "string", error: "string", withdraw: "boolean",
+};
+export const historyColumns = {
+  draft: "string", repo: "string", coder: "string", reviewer: "string", status: "string", url: "string",
+  reviewed_commit: "string", run_id: "string", updated_at: "string", error: "string",
+};
+
 export function resolveModel(config, value) {
   const id = Object.hasOwn(config.models, value) ? config.models[value] : value;
   if (!id || !Object.values(config.models).includes(id)) throw Error("Unknown model. Check the operator configuration.");
@@ -41,8 +49,19 @@ export async function processRequest(key, values, ops) {
   }
   const saved = await ops.load(key);
   if (saved && (saved.drafts !== drafts || saved.mode !== mode)) throw Error("Use a new request key for changed work.");
+  if (saved?.done?.status === "withdrawn") {
+    await ops.withdraw(digest([ops.project, key]));
+    return saved.done;
+  }
   if (saved?.done && !(values.status === "retry" && saved.done.status === "inspect history")) return saved.done;
   if (values.status === "retry" && !saved) throw Error("Missing original preview. Submit a fresh request.");
+  const withdraw = async (job = saved, receipt = {}) => {
+    const done = { ...receipt, status: "withdrawn" };
+    await ops.save(key, { drafts, mode, ...job, done });
+    await ops.withdraw(digest([ops.project, key]));
+    return done;
+  };
+  if (values.withdraw) return withdraw();
   const plans = saved?.plans ?? await ops.preview(keys, mode === "dry-run");
   if (plans.length !== keys.length || plans.some(({ plan }, i) =>
     plan.key !== keys[i] || plan.mode !== mode || plan.project_root !== ops.project || !plan.review_model)) {
@@ -51,15 +70,23 @@ export async function processRequest(key, values, ops) {
   const job = { drafts, mode, plans };
   if (!saved) await ops.save(key, job);
   const request = requestFor(ops.project, key, drafts, mode, plans);
+  const stopped = async () => {
+    const current = await ops.current(key);
+    return current?.drafts !== drafts || current.mode !== mode || current.withdraw;
+  };
+  if (await stopped()) return withdraw(job);
   const approval = await ops.ask(request);
   if (approval.tool !== "external:" + request.action || !isDeepStrictEqual(approval.payload, request.payload)) {
     throw Error("Approval differs from the preview.");
   }
   const result = { status: approval.status, session: approval.sessionId, batch: request.payload.batch };
+  if (await stopped()) return withdraw(job, result);
   if (approval.status === "pending") return result;
   if (approval.status === "approved" && approval.actor?.kind === "operator") {
     await ops.progress({ ...result, status: "running" });
-    result.status = await ops.run(plans) ? "finished" : "inspect history";
+    const outcome = await ops.run(plans, stopped);
+    if (outcome === "withdrawn") return withdraw(job, result);
+    result.status = outcome ? "finished" : "inspect history";
   } else if (!["denied", "expired"].includes(approval.status)) {
     throw Error("Missing operator decision.");
   }
