@@ -67,8 +67,9 @@ async function publish(cwd, directory, plan, approval, candidate) {
   const crossRepo = pushTo.toLowerCase() !== repo.toLowerCase();
   const head = "frosty/" + approval;
   const ref = "refs/heads/" + head;
-  const git = async (...args) => (await execute("git", args, { cwd })).stdout.trim();
-  const api = async (...args) => JSON.parse((await execute("gh", ["api", "--hostname", "github.com", ...args], { cwd })).stdout);
+  const git = async (...args) => (await execute("git", args, { cwd, timeout: 120_000, killSignal: "SIGKILL" })).stdout.trim();
+  const ghOptions = { cwd, timeout: 30_000, killSignal: "SIGKILL" };
+  const api = async (...args) => JSON.parse((await execute("gh", ["api", "--hostname", "github.com", ...args], ghOptions)).stdout);
   const target = await api("repos/" + repo);
   const source = crossRepo ? await api("repos/" + pushTo) : target;
   if (crossRepo && (!source.fork || source.id === target.id || source.full_name.toLowerCase() !== pushTo.toLowerCase() ||
@@ -110,13 +111,13 @@ async function publish(cwd, directory, plan, approval, candidate) {
     confirm(pr);
     const gh = async (action, ...args) => (await execute("gh", [
       "pr", action, String(pr.number), "--repo", "github.com/" + repo, ...args,
-    ], { cwd })).stdout;
+    ], ghOptions)).stdout;
     const reload = async () => {
       const current = confirm(await api(pulls + "/" + pr.number));
       if (current.base.sha !== baseTip) await checkBase();
       return current;
     };
-    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, gh, reload }) : pr;
+    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, api, gh, reload }) : pr;
     return { url: result.html_url, draft: result.draft, base_tip: baseTip, base_advanced: baseTip !== plan.base };
   }
   const prs = await api(pulls + "?state=all&head=" + encodeURIComponent(label));

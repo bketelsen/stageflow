@@ -153,7 +153,7 @@ proposal=("${reviewed[@]}" --publish-to OWNER/REPO --base-branch main
 "${proposal[@]}" --approve "$APPROVAL"
 ```
 
-By default the publisher pushes a branch directly to the target. Changes to workflows, tests and build scripts are allowed within the approved scope. A push can start CI before a PR exists. Check which [GitHub Actions events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) run your code and which credentials those workflows use.
+By default the publisher pushes a branch directly to the target. Changes to workflows, tests and build scripts are allowed within the approved scope. A push can start CI before a PR exists. Marking it ready can trigger `ready_for_review` workflows and jobs gated on `draft == false` before anyone reads the diff. Use `--draft-only` if those jobs need a human decision. Check which [GitHub Actions events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows) run your code and which credentials those workflows use.
 
 For a separate push destination, add `--fork BOT/REPO` to the proposal before previewing. Use an existing fork in the same network. Review the fork’s own push workflows as well as the target’s [privileged workflows](https://docs.github.com/en/actions/reference/security/secure-use). The approved plan shows `target.push_to` either way. The optional `--public-summary` goes in the PR body. The private specification and model feedback stay out of it.
 
@@ -171,7 +171,9 @@ If interrupted, repeat the publisher command. It reuses the correct branch and o
 
 New publication plans enable `target.ready_after_ci` by default. Add `--draft-only` before previewing to keep the PR in draft, for example when the repository only runs CI after a human marks it ready. Earlier approvals without this setting keep their draft-only behavior.
 
-Leave the publisher running. It polls GitHub every 15 seconds for required checks. If GitHub reports none as required, it follows all reported checks. A passing result needs at least one pass and no outstanding, failed or cancelled checks in that set. The publisher checks the open PR’s branch and commit again before requesting review. Failed or cancelled checks, two minutes of absent or entirely skipped checks, and GitHub errors leave the draft for inspection. Run the same command again after resolving the problem. The publisher can only evaluate checks visible to GitHub at polling time.
+Leave the publisher running. It reads required check names from the base branch’s protection and rulesets, then polls GitHub every 15 seconds. Every required name must pass. With no required names it follows all reported PR checks and needs at least one pass. A matching push job never counts. External checks without an event can qualify after a minute or alongside a PR job. GitHub can still register more checks later.
+
+The publisher checks the open PR’s branch and commit again before requesting review. Failures, cancellations, two minutes without active matching checks, or a 45-minute wait leave the draft for inspection. Each GitHub CLI call has a 30-second timeout. After a timeout or GitHub error, check the PR and repeat the same command to resume.
 
 The result includes `draft`, the observed `base_tip` and `base_advanced`. A newer base alone leaves the reviewed commit intact. If an update is required, see the [local rebase trial](../../docs/agents/tables-pilot-results.md#replaying-one-commit-on-a-new-base).
 
