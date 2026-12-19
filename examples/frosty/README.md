@@ -110,9 +110,13 @@ Review the complete printed plan, including the scope, check and base. The previ
 "${delivery[@]}" --approve REPLACE_WITH_APPROVED_SHA256
 ```
 
-The helper reads the draft and source HEAD again. The plan pins the command text. Use checks from the base commit or a trusted fixture because external files can change independently. A changed plan needs a new preview. The approved text and digest travel in the run’s task input. The digest compares content. It does not authenticate an approver or prevent a second launch. Do not auto-pipe it into the approval command. If the connection drops, check Pipeline runs before starting again.
+The helper reads the draft and source HEAD again. The approval covers the printed pipeline, including its prompt, checks and repair policy. A changed plan needs a new preview. The plan and digest travel in the run’s task input. The digest compares content and does not authenticate an approver. Do not auto-pipe it into the approval command.
 
-Open the returned run link. Stageflow runs the check on each successful candidate. A failed check sends evidence to a fresh attempt in the same working tree, up to three corrections after the first attempt. The agent can try another approach, reproduce a failure, fix a prerequisite within scope or ask for guidance in the Inbox. A scope change needs a revised draft and approval. An exhausted run stays failed. This limit applies to automatic verification repairs in one run. A separate launch starts its own budget.
+The command is fixed, but the files it runs can change. Fixing broken tests, expectations or fixtures can be the whole assignment. Inspect those edits against the specification, including any loss of coverage. For an independent acceptance example you can include a literal assertion in the approved command. A green run alone cannot establish correctness.
+
+The checkout name reserves the approval locally. Repeating the command returns the saved run while the checkout remains. Setup failures and explicit start rejections release the reservation. If a reply is lost, the helper reports the checkout and refuses a duplicate. Check Pipeline runs before removing it. Removing or moving the directory permits a deliberate fresh launch.
+
+Open the returned run link. Stageflow records observed file changes before running the command. An unchanged checkout fails even if the command passes. A failed check sends evidence to a fresh attempt in the same working tree, up to three corrections after the first attempt. The agent can try another approach, reproduce a failure, fix a prerequisite within scope or ask for guidance in the Inbox. A scope change needs a revised draft and approval. An exhausted run stays failed. This limit applies to automatic verification repairs in one run. A separate launch starts its own budget.
 
 Inspect the returned checkout with `git status --short` and `git diff BASE` using the preview’s base commit. Check new files too. The helper sets no remote and has no publish step. It keeps the checkout under the project for inspection. Remove it when finished.
 

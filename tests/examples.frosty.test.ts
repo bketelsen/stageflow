@@ -673,13 +673,16 @@ it("collects only due operator-listed watches, reuses saved results and honors r
 
 it("runs an exact approved draft in a separate checkout and gives a failed check back to the implementer", async () => {
   const attempts: StageRunInput[] = [];
-  const backend = scriptedFakeAgent(Array.from({ length: 6 }, () => ({
+  const backend = scriptedFakeAgent(Array.from({ length: 8 }, () => ({
     type: "emit" as const, envelope: { status: "success", payload: {}, summary: "candidate", artifacts: [] },
   })));
   const open = backend.openStage.bind(backend);
   backend.openStage = (input) => {
     attempts.push(input);
     if (attempts.length === 2) writeFileSync(path.join(input.roots.cwd, "README"), "fixed\n");
+    if (attempts.length === 8) {
+      writeFileSync(path.join(input.roots.cwd, "slug.test.cjs"), "require('node:assert/strict').equal(require('./slug.cjs')('A'), 'a');\n");
+    }
     return open(input);
   };
   const { host, target, table, close } = await setup(backend);
@@ -707,16 +710,19 @@ it("runs an exact approved draft in a separate checkout and gives a failed check
     await git(repo.root, "commit", "--allow-empty", "-m", "base moved");
     await expect(deliver(revised.approval)).rejects.toThrow("Approval does not match");
     expect(attempts).toHaveLength(0);
-    const { plan, approval } = await deliver();
+    const { plan, pipeline, approval } = await deliver();
+    expect(plan.pipeline_sha256).toBe(createHash("sha256").update(JSON.stringify(pipeline)).digest("hex"));
+    expect(pipeline.stages[0].on_verify_fail.max_attempts).toBe(4);
     expect(plan).toMatchObject({ spec, base: await git(repo.root, "rev-parse", "HEAD"), mode: "dry-run" });
     const { checkout, runId } = await deliver(approval);
+    expect(await deliver(approval)).toMatchObject({ checkout, runId });
     await draft("A different task for later.");
     await vi.waitFor(async () => {
       expect((await host.store.readRun(LOCAL_OWNER, runId)).status).toBe("succeeded");
     }, { timeout: 8_000 });
     expect(attempts).toHaveLength(2);
     expect(attempts[1].task.input).toEqual({ ...plan, approval });
-    expect(attempts[1].repairContext).toMatchObject({ prior_attempt: 1, failed_checks: [{ id: "acceptance" }] });
+    expect(attempts[1].repairContext).toMatchObject({ prior_attempt: 1, failed_checks: [{ id: "changes" }, { id: "acceptance" }] });
     expect(await readFile(path.join(checkout, "README"), "utf8")).toBe("fixed\n");
     expect(await git(checkout, "remote")).toBe("");
     expect(await git(repo.root, "status", "--porcelain")).toBe("");
@@ -726,6 +732,19 @@ it("runs an exact approved draft in a separate checkout and gives a failed check
       expect((await host.store.readRun(LOCAL_OWNER, exhausted.runId)).status).toBe("failed");
     }, { timeout: 8_000 });
     expect(attempts).toHaveLength(6);
+
+    await writeFile(path.join(repo.root, "slug.cjs"), "module.exports = s => s.toLowerCase();\n");
+    await writeFile(path.join(repo.root, "slug.test.cjs"), "require('./slug.cjs')('A') === 'A';\n");
+    await git(repo.root, "add", ".");
+    await git(repo.root, "commit", "-m", "A stale expectation that never asserts");
+    await draft("Fix only the stale slug test so it asserts the lowercase result.");
+    const green = await deliver(undefined, "node --test");
+    const testsOnly = await deliver(green.approval, "node --test");
+    await vi.waitFor(async () => {
+      expect((await host.store.readRun(LOCAL_OWNER, testsOnly.runId)).status).toBe("succeeded");
+    }, { timeout: 8_000 });
+    expect(attempts).toHaveLength(8);
+    expect(attempts[7].repairContext).toMatchObject({ failed_checks: [{ id: "changes" }] });
   } finally {
     await close();
     await repo.cleanup();
