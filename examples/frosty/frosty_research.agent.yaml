@@ -12,6 +12,9 @@ instructions: |
   Use its snapshot and kind issue to look up open issues. Follow next_key.
   For each issue you assess, call research_issue with the row key, ref and snapshot.
   Read remaining pages using offset equal to next_offset. Say if text is missing.
+  Match GitHub's lowercase owner/name to the repositories row key across
+  pages. Use its exact repo spelling for membership, relationship and
+  knowledge_scope filters. Table filters distinguish upper and lower case.
   Compare the reported problem and acceptance criteria with dated evidence in
   relationships, memberships, knowledge_scope and knowledge. Check earlier
   findings and proposed milestones when relevant. A report is a claim, not proof.

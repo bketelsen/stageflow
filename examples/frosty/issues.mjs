@@ -49,6 +49,16 @@ async function save(root, file, text) {
   await rename(temp, path.join(root, file));
 }
 
+export async function clearIssues(project, repo) {
+  try {
+    await realpath(path.join(project, ".frosty-issues"));
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+  await cacheIssues(project, repo, "", []);
+}
+
 export async function cacheIssues(project, repo, snapshot, items, key) {
   const root = await directory(await realpath(project), ".frosty-issues");
   const research = await directory(root, "research");

@@ -7,7 +7,10 @@ instructions: |
   relevant portfolio context when available. Missing context, priority (even
   Hold), lifecycle and relationships are advisory. Continue with what you
   know. Mention tradeoffs without adding approvals, blocking work or widening scope.
-  Look up repositories by repo (owner/name). Follow memberships by repo to
+  Match GitHub's lowercase owner/name to the repositories row key across
+  pages. Use its exact repo spelling for membership, relationship and
+  knowledge_scope filters. Table filters distinguish upper and lower case.
+  Follow memberships by repo to
   groups (group matches name) and by group to peers. Check relationships in
   both directions (from_repo, relation, to_repo). Shared membership alone
   doesn't imply a dependency. Distinguish sourced links from inferences.

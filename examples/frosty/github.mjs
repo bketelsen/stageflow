@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { cacheIssues } from "./issues.mjs";
+import { cacheIssues, clearIssues } from "./issues.mjs";
 import { runWatches } from "./watch.mjs";
 import { isMain } from "./isMain.mjs";
 
@@ -138,6 +138,7 @@ export async function collect(project, names, base, token, due = false, screenin
     async function refresh(key) {
       inventory ??= [...(await read("repositories")).keys()].filter(name => /^frostyard\/[a-z0-9_.-]{1,100}$/.test(name));
       const rows = await snapshot(key, previous.get(key), inventory, screening && { project, key: screening.key });
+      if (!screening) await clearIssues(project, key);
       await call("write_table", { table: "github", columns, rows });
       const { repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs } = rows[0].set;
       console.log(JSON.stringify({ repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs }));

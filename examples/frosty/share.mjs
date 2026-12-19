@@ -174,23 +174,44 @@ async function readers() {
   const research = await fixture("frosty_research.agent.yaml");
   const { functions } = await request("functions");
   const { agents } = await request("agents");
-  if (agents.some(a => a.id === research.id) ||
-      functions.some(f => f.id === reader.id || f.id === "research_issue")) {
-    throw new Error("Review the existing issue readers before installing.");
+  const definition = parse(current.yaml);
+  const attachment = {
+    id: reader.id, grants: [{ id: "file_workspace_frosty_issues_cleared", root: "workspace", path: ".frosty-issues/cleared" }],
+  };
+  const previous = definition.tools?.functions?.find(f => f.id === reader.id);
+  if (previous && !isDeepStrictEqual(previous, attachment)) throw new Error("Review the local read_issue attachment.");
+  const installed = agents.some(a => a.id === research.id);
+  if (installed) {
+    const existing = await request("agents/" + research.id);
+    const { model, enabled, web_chat, ...local } = parse(existing.yaml);
+    const { web_chat: off, ...expected } = research;
+    if (existing.definition.web_chat.enabled || !isDeepStrictEqual(local, expected)) {
+      throw new Error("Review the local Frosty Research definition.");
+    }
   }
-  await request("functions", { definition: reader });
-  await request("functions", { definition: {
+  for (const fn of [reader, {
     ...reader, id: "research_issue", tool_name: "research_issue", name: "Research a watched GitHub issue",
     source: reader.source.replaceAll(".frosty-issues/cleared", ".frosty-issues/research"),
-  } });
-  const definition = parse(current.yaml);
-  await request("agents", { definition: { ...research, model: definition.model } });
-  definition.tools ??= {};
-  definition.tools.functions ??= [];
-  definition.tools.functions.push({
-    id: reader.id, grants: [{ id: "file_workspace_frosty_issues_cleared", root: "workspace", path: ".frosty-issues/cleared" }],
+  }]) {
+    if (functions.some(f => f.id === fn.id)) {
+      const existing = await request("functions/" + fn.id);
+      const { capabilities, bindings, ...local } = existing.definition;
+      if (!isDeepStrictEqual(local, { timeout_ms: 5000, ...fn })) throw new Error("Review the local " + fn.id + " function.");
+    } else {
+      await request("functions", { definition: fn });
+    }
+  }
+  const probe = await request("functions/read_issue/test", {
+    real: true, input: { input: { key: "frostyard/probe:0", ref: "probe", snapshot: "probe" } },
   });
-  await request("agents/frosty/save", { definition, baseRevision: current.agent.revision });
+  if (!probe.ok && probe.code !== "not_found") throw new Error("Issue cache inaccessible (" + probe.code + "). Use a project outside Stageflow home and check Host file access.");
+  if (!installed) await request("agents", { definition: { ...research, model: definition.model } });
+  if (!previous) {
+    definition.tools ??= {};
+    definition.tools.functions ??= [];
+    definition.tools.functions.push(attachment);
+    await request("agents/frosty/save", { definition, baseRevision: current.agent.revision });
+  }
   console.log("Attached read_issue to Frosty. Review and enable Frosty Research separately.");
 }
 

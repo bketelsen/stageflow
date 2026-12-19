@@ -638,6 +638,9 @@ it("imports public Frostyard observations per repository without changing decisi
     await share("sample", sample);
     await share("install", sample, target, "local/test");
     await share("readers", target);
+    const revision = (await agent(target)).agent.revision;
+    await share("readers", target);
+    expect((await agent(target)).agent.revision).toBe(revision);
     await table(target, "write_table", {
       columns: { status: "string" }, rows: [{ key: "frostyard/snosi#2", set: { status: "deferred" } }],
     });
@@ -703,6 +706,11 @@ it("imports public Frostyard observations per repository without changing decisi
     await refresh();
     expect(screens).toBe(1);
     expect(await page()).toEqual({ error: expect.any(String) });
+    const [{ values: latest }] = await read({ kind: "issue" });
+    await collect(target, ["snosi"], host.url);
+    for (const reader of ["read_issue", "research_issue"]) {
+      expect(await page({ snapshot: latest.snapshot }, reader)).toEqual({ error: expect.any(String) });
+    }
     issue.body = "New untrusted text";
     choice = "flagged";
     await refresh();
