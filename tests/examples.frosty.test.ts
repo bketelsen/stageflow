@@ -826,9 +826,10 @@ it.each([
       const result = await deliver(approval);
       expect(result.rounds.map((r: { attempts: number }) => r.attempts)).toEqual([2, 1, 1]);
       expect(stages[2].stage.model).toBe("other/test");
+      expect(stages[2].task.input).not.toHaveProperty("implementer_claims");
       expect(stages[2].roots.cwd).not.toBe(stages[1].roots.cwd);
       expect(stages[3].task.input).toMatchObject({ feedback, approval });
-      expect(stages.at(-1)?.task.input).toMatchObject({ candidate: result.reviewed_commit, implementation: rebuttal });
+      expect(stages.at(-1)?.task.input).toMatchObject({ candidate: result.reviewed_commit, implementer_claims: rebuttal });
       expect(await git(result.checkout, "rev-parse", "HEAD")).toBe(result.reviewed_commit);
       expect(await git(result.checkout, "rev-parse", "HEAD^")).toBe(plan.base);
       expect(await git(result.checkout, "remote")).toBe("");
@@ -837,6 +838,48 @@ it.each([
     }
     expect(stages.map(s => s.stage.id)).toEqual(steps.map(s => s.verdict ? "review" : "implement"));
     expect(await git(repo.root, "status", "--porcelain")).toBe("");
+  } finally {
+    await close();
+    await repo.cleanup();
+  }
+}, 30_000);
+
+it("repairs a missing input in clean acceptance before handing the commit to review", async () => {
+  const stages: StageRunInput[] = [];
+  const backend = scriptedFakeAgent([{}, {}, { verdict: "approve" }].map(payload => ({
+    type: "emit" as const, envelope: { status: "success", payload, summary: "candidate", artifacts: [] },
+  })));
+  const open = backend.openStage.bind(backend);
+  backend.openStage = (input) => {
+    const cwd = input.roots.cwd;
+    stages.push(input);
+    if (stages.length === 1) {
+      writeFileSync(path.join(cwd, "README"), "changed\n");
+      writeFileSync(path.join(cwd, ".git/info/exclude"), "input.txt\n");
+      writeFileSync(path.join(cwd, "input.txt"), "ready\n");
+    } else if (stages.length === 2) {
+      writeFileSync(path.join(cwd, ".git/info/exclude"), "");
+    }
+    return open(input);
+  };
+  const { host, target, table, close } = await setup(backend);
+  const repo = await initTempGitRepo();
+  try {
+    await table(target, "write_table", {
+      table: "delivery_specs", columns: { spec: "string" }, rows: [{ key: "build", set: { spec: "Include input.txt." } }],
+    });
+    const args = ["examples/frosty/delivery.mjs", target, repo.root, "build", "--model", "local/test",
+      "--review-model", "other/test", "--check", "mkdir dist && cp input.txt dist/out && grep -qx 'ready' dist/out"];
+    const env = { ...process.env, STAGEFLOW_URL: host.url };
+    const preview = await promisify(execFile)(process.execPath, args, { env });
+    const { approval } = JSON.parse(preview.stdout);
+    const { stdout } = await promisify(execFile)(process.execPath, [...args, "--approve", approval], { env });
+    const result = JSON.parse(stdout);
+    expect(stages.map(s => s.stage.id)).toEqual(["implement", "implement", "review"]);
+    expect(stages[1].repairContext).toMatchObject({ failed_checks: [{ id: "acceptance" }] });
+    expect(result.rounds[0].attempts).toBe(2);
+    expect(await readFile(path.join(result.checkout, "input.txt"), "utf8")).toBe("ready\n");
+    for (const cwd of [stages[0].roots.cwd, result.checkout]) expect(await readdir(cwd)).not.toContain("dist");
   } finally {
     await close();
     await repo.cleanup();
