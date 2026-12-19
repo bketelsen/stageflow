@@ -900,8 +900,10 @@ it("repairs a missing input in clean acceptance before handing the commit to rev
   }
 }, 30_000);
 
-it.each(["direct", "fork"])("publishes the reviewed commit with an advancing base and resumes a dropped draft request (%s)", async mode => {
-  const backend = scriptedFakeAgent([{}, { verdict: "changes_requested" }, {}, { verdict: "approve" }, { verdict: "approve" }].map(payload => ({
+it.each(["direct", "fork"])("publishes the reviewed commit and updates the same PR after two base advances (%s)", async mode => {
+  const fork = mode === "fork";
+  const approve = { verdict: "approve" }, revise = { verdict: "changes_requested" };
+  const backend = scriptedFakeAgent([{}, revise, {}, approve, approve, ...(fork ? [] : [{}, approve]), approve].map(payload => ({
     type: "emit" as const, envelope: { status: "success", payload, summary: "Check punctuation.", artifacts: [] },
   })));
   const open = backend.openStage.bind(backend);
@@ -910,7 +912,8 @@ it.each(["direct", "fork"])("publishes the reviewed commit with an advancing bas
       const workflows = path.join(input.roots.cwd, ".github/workflows");
       mkdirSync(workflows, { recursive: true });
       writeFileSync(path.join(workflows, "example.yml"), "name: Example\non: workflow_dispatch\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo example\n");
-      writeFileSync(path.join(input.roots.cwd, "README"), input.task.input?.feedback ? "fixed!\n" : "fixed\n");
+      const text = input.task.input?.mode === "update-pr" ? "fixed again!" : input.task.input?.feedback ? "fixed!" : "fixed";
+      writeFileSync(path.join(input.roots.cwd, "README"), text + "\n");
     }
     return open(input);
   };
@@ -918,7 +921,6 @@ it.each(["direct", "fork"])("publishes the reviewed commit with an advancing bas
   const repo = await initTempGitRepo();
   const bin = await mkdtemp(path.join(tmpdir(), "sf-publisher-"));
   const upstream = path.join(bin, "repo.git");
-  const fork = mode === "fork";
   const remote = fork ? path.join(bin, "fork.git") : upstream;
   const env = {
     ...process.env, STAGEFLOW_URL: host.url, PATH: bin + path.delimiter + process.env.PATH,
@@ -927,7 +929,8 @@ it.each(["direct", "fork"])("publishes the reviewed commit with an advancing bas
   const git = async (...args: string[]) => (await promisify(execFile)("git", args, { env, cwd: repo.root })).stdout.trim();
   const cli = async (name: string, args: string[]) => JSON.parse((await promisify(execFile)(process.execPath,
     ["examples/frosty/" + name + ".mjs", ...args], { env })).stdout);
-  const args = [target, repo.root, "fix", "--model", "local/test", "--check", "grep -q fixed README", "--review-model", "other/test"];
+  const check = fork ? "grep -q fixed README" : "grep -q fixed README && { test ! -f unrelated || grep -q again README; }";
+  const args = [target, repo.root, "fix", "--model", "local/test", "--check", check, "--review-model", "other/test"];
   const draft = [...args, "--publish-to", "example/ice", "--base-branch", "main", "--public-summary", "Update the examples.",
     ...(fork ? ["--fork", "bot/ice-fork", "--draft-only"] : [])];
   try {
@@ -959,6 +962,14 @@ else if (route === 'repos/example/ice/rules/branches/main') console.log('[]')
 else if (route === 'repos/example/ice/pulls/7') {
   const pr = JSON.parse(fs.readFileSync(dir+'/view', 'utf8'))
   pr.draft = !fs.existsSync(dir+'/ready')
+  if (fs.existsSync(dir+'/update')) {
+    const git = (...args) => require('node:child_process').execFileSync('git', ['-C',dir+(pr.head.repo.id === 2 ? '/fork.git' : '/repo.git'),...args])
+    const ref = 'refs/heads/'+pr.head.ref
+    const head = git('rev-parse',ref).toString().trim()
+    if (pr.head.sha !== head && fs.existsSync(dir+'/lag')) fs.unlinkSync(dir+'/lag')
+    else pr.head.sha = head
+    if (fs.existsSync(dir+'/race')) git('update-ref',ref,pr.base.sha)
+  }
   if (fs.existsSync(dir+'/moved')) pr.head.sha = 'another commit'
   console.log(JSON.stringify(pr))
 } else if (route.startsWith('repos/example/ice/pulls?state=all&head=')) {
@@ -1045,16 +1056,19 @@ else if (route === 'repos/example/ice/pulls/7') {
     expect(await git("rev-list", "--parents", "-1", "FETCH_HEAD")).toBe(replay.replayed_commit + " " + advanced);
     expect(await git("show", "FETCH_HEAD:README")).toBe("fixed!");
     expect(await git("show", "FETCH_HEAD:unrelated")).toBe("new on main");
-    const verify = (digest?: string) => cli("replay", [result.handoff, repo.root, "--original", approval,
+    const verify = (digest?: string, update = true) => cli("replay", [result.handoff, repo.root, "--original", approval,
+      ...(update ? ["--update-pr"] : []),
       ...(digest ? ["--approve", digest] : [])]);
     const proposal = await verify();
     expect(proposal.plan).toMatchObject({
       original_candidate: result.reviewed_commit, replay_candidate: replay.replayed_commit,
-      remaining_corrections: 2, base: advanced, mode: "replay",
+      remaining_corrections: 2, base: advanced, mode: "update-pr",
     });
-    await expect(verify(approval)).rejects.toThrow("Approval does not match");
+    await expect(verify((await verify(undefined, false)).approval)).rejects.toThrow("Approval does not match");
     const reviewed = await verify(proposal.approval);
-    expect(reviewed).toMatchObject({ verdict: "approve", reviewed_commit: replay.replayed_commit });
+    expect(reviewed).toMatchObject({ verdict: "approve", candidate: replay.replayed_commit });
+    if (fork) expect(reviewed.reviewed_commit).toBe(replay.replayed_commit);
+    else expect(reviewed.reviewed_commit).not.toBe(replay.replayed_commit);
     expect(await verify(proposal.approval)).toEqual(reviewed);
     expect(await git("-C", remote, "rev-parse", ref)).toBe(result.reviewed_commit);
     expect((await readdir(bin)).includes("ready")).toBe(!fork);
@@ -1080,6 +1094,60 @@ else if (route === 'repos/example/ice/pulls/7') {
       expect(await moveBase(await git("rev-parse", "HEAD"))).toMatchObject({ replay: "conflict", paths: ["README"] });
       expect(await readdir(bin)).not.toContain("unused");
     }
+    await git("-C", upstream, "update-ref", "refs/heads/main", advanced);
+    await writeFile(path.join(bin, "update"), "");
+    const update = () => cli("publish", [reviewed.handoff, "--approve", proposal.approval]);
+    const receipt = path.join(reviewed.handoff, "delivery.json");
+    const handoff = JSON.parse(await readFile(receipt, "utf8"));
+    await writeFile(receipt, JSON.stringify({ ...handoff, replay_review: packet.runs[0].review }));
+    await expect(update()).rejects.toThrow("does not match");
+    if (!fork) {
+      await writeFile(receipt, JSON.stringify({ ...handoff, runs: [] }));
+      await expect(update()).rejects.toThrow("No approved candidate");
+    }
+    await writeFile(receipt, JSON.stringify(handoff));
+    await writeFile(path.join(bin, "pr"), "[]");
+    await expect(update()).rejects.toThrow("original open PR");
+    await writeFile(path.join(bin, "pr"), JSON.stringify([pr]));
+    await writeFile(path.join(bin, "view"), JSON.stringify({ ...pr, state: "closed" }));
+    await expect(update()).rejects.toThrow("PR changed or closed");
+    await writeFile(path.join(bin, "view"), JSON.stringify(pr));
+    await writeFile(path.join(bin, "race"), "");
+    await expect(update()).rejects.toThrow("git push");
+    expect(await git("-C", remote, "rev-parse", ref)).toBe(plan.base);
+    await rm(path.join(bin, "race"));
+    await expect(update()).rejects.toThrow("Another commit");
+    await git("-C", remote, "update-ref", ref, result.reviewed_commit);
+    await writeFile(path.join(bin, "lag"), "");
+    if (!fork) {
+      await rm(path.join(bin, "green"));
+      await expect(update()).rejects.toThrow("CI did not pass");
+      expect(await git("-C", remote, "rev-parse", ref)).toBe(reviewed.reviewed_commit);
+      await writeFile(path.join(bin, "green"), "");
+    }
+    const updated = await update();
+    expect(updated).toMatchObject({ candidate: reviewed.reviewed_commit, draft: fork, url: "draft-url" });
+    expect(await update()).toEqual(updated);
+    expect(await git("-C", remote, "rev-parse", ref)).toBe(reviewed.reviewed_commit);
+    expect(await git("-C", upstream, "rev-parse", "main")).toBe(advanced);
+    if (!fork) await rm(path.join(bin, "move-base"));
+    await git("checkout", "--detach", advanced);
+    await git("commit", "--allow-empty", "-m", "advance again");
+    const newest = await git("rev-parse", "HEAD");
+    await git("push", upstream, "HEAD:refs/heads/main");
+    const next = await cli("publish", [reviewed.handoff, "--approve", proposal.approval, "--preview-rebase", path.join(bin, "next")]);
+    const again = [reviewed.handoff, repo.root, "--original", proposal.approval, "--update-pr"];
+    const proposal2 = await cli("replay", again);
+    expect(proposal2.plan).toMatchObject({
+      original_candidate: reviewed.reviewed_commit, replay_candidate: next.replayed_commit,
+      remaining_corrections: fork ? 2 : 1, base: newest,
+    });
+    const reviewed2 = await cli("replay", [...again, "--approve", proposal2.approval]);
+    await cli("publish", [reviewed2.handoff, "--approve", proposal2.approval]);
+    expect(await git("-C", remote, "rev-parse", ref)).toBe(next.replayed_commit);
+    expect(await git("-C", upstream, "rev-parse", "main")).toBe(newest);
+    await expect(update()).rejects.toThrow("Another commit");
+    expect((await readFile(path.join(bin, "creates"), "utf8")).trim().split("\n")).toHaveLength(2);
   } finally {
     await close();
     await repo.cleanup();

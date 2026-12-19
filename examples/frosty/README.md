@@ -216,7 +216,30 @@ The new approval pins the replay, the original specification, the updated base, 
 
 If acceptance fails or the reviewer asks for a change, the implementer gets the evidence and the remaining attempts from the original delivery. It can fix the issue, rebut a finding or ask for help. Each correction repeats clean acceptance and independent review. A request for a scope decision stops the loop even if acceptance also failed. For that case the example reads the reviewer’s saved decision from the Host’s local attempt directory during verification. If it cannot recover the decision, inspect the run.
 
-Repeat the same approved command to resume. A new base needs a new approval. Separately approved replays each start from the original handoff’s remaining budget. The helper returns `reviewed_commit` only on success. It never updates the PR or produces a publishable handoff.
+Repeat the same approved command to resume. A new base needs a new approval. The helper returns `reviewed_commit` only on success. By default it stops there.
+
+### Update the existing PR
+
+To authorize an update, include `--update-pr` **before previewing** on the implementation VM. The plan shows `mode: update-pr`. A verification-only approval cannot authorize a push.
+
+```bash
+update=(node examples/frosty/replay.mjs "$HANDOFF" "$SOURCE" --original "$APPROVAL" --update-pr)
+"${update[@]}"
+# Inspect the new base, candidate, target and remaining corrections.
+"${update[@]}" --approve "$UPDATE_APPROVAL"
+```
+
+An approved review and passing acceptance produce a new private handoff. Transfer its `delivery.json` and `candidate.bundle` to the publisher. Use the new approval digest on the publisher.
+
+```bash
+node examples/frosty/publish.mjs "$UPDATE_HANDOFF" --approve "$UPDATE_APPROVAL"
+```
+
+The publisher checks the original delivery, replay and any corrections against the Host’s run history. It updates only the existing open PR’s branch, including when that branch lives on a fork. This rewrites branch history using `--force-with-lease` on the exact previous commit. If someone else has pushed, inspect their change before deciding how to proceed. Repository rules must permit this update.
+
+The publisher leaves the title and description alone. The description records the opening commit. Check the current head and any outstanding review requirements after an update. With automatic readiness enabled, the publisher follows CI on the updated head even on an already-ready PR. A failed check leaves that head in place and reports the failure. Repeat the publisher command to resume without pushing again. A draft-only plan keeps its manual readiness policy. Humans merge.
+
+If the base moves again, use the latest successfully published handoff and its approval for the next preview and replay. Each update carries forward the remaining corrections and the original branch name. Keep the Host run history for the whole chain.
 
 ## Export and review
 

@@ -24,8 +24,8 @@ async function checks(gh) {
   }
 }
 
-export async function readyAfterCi({ pr, api, gh, reload, checkBase, pause = delay, now = Date.now, timeoutMs = 45 * 60_000 }) {
-  if (!pr.draft) return pr;
+export async function readyAfterCi({ pr, api, gh, reload, checkBase, update = false, pause = delay, now = Date.now, timeoutMs = 45 * 60_000 }) {
+  if (!pr.draft && !update) return pr;
   console.error("Waiting for CI on " + pr.html_url);
   const start = now();
   const remaining = () => {
@@ -35,7 +35,7 @@ export async function readyAfterCi({ pr, api, gh, reload, checkBase, pause = del
   };
   const required = await requiredChecks(api, pr.base);
   let lastStatus;
-  while (pr.draft) {
+  while (pr.draft || update) {
     remaining();
     const reported = await checks(gh);
     // Actions reports push and PR jobs with the same name. External apps may have no event.

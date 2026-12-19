@@ -257,3 +257,9 @@ In an isolated VM, the implementation helper reproduced the publisher’s replay
 A scripted review approved a clean Git replay that failed the acceptance command on a changed base. The implementation had already used two of its four attempts. The next two attempts received the failed command’s output and a subsequent review finding, respectively. A final approval returned a checked commit on the new base. Other trials stopped on exhausted corrections or an explicit scope decision. When acceptance failed at the same time as the scope request, the run omitted the review envelope. The helper now records the decision in the verification evidence before acceptance.
 
 On the persistent Host we used the live delivery’s original handoff in a disposable clone with an extra empty commit. Two previews yielded identical plans and all three corrections remained available. This was a preview only. No live model saw the simulated new base and no remote branch changed.
+
+### Updating a PR after replay
+
+Offline Incus tests used local Git remotes, a simulated GitHub CLI and a Host with scripted models. Both a direct branch and a fork were updated twice on the same PR. The direct delivery used one of its two remaining corrections when acceptance failed on the new base. The next replay had one left. The fork replay used neither and remained a draft.
+
+We moved the branch after the PR lookup but before the push. Git rejected the lease and preserved the other commit. We also held the PR API at the previous head for one read, failed CI on an already-ready PR and retried the publisher after the check passed. The retry reused the new head. The target branch stayed unchanged throughout publication. These tests made no live GitHub writes.
