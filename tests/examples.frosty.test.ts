@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +14,20 @@ import { resetGlobalStageflowHomeForTests } from "../src/project/globalHome.js";
 import { mcpCall } from "./helpers/mcpCall.js";
 import { initTempGitRepo } from "./helpers/projectContext.js";
 import type { StageRunInput } from "../src/agent/port.js";
+
+it("runs the Frosty CLIs through a symlinked release directory", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "sf-frosty-release-"));
+  try {
+    const current = path.join(dir, "current");
+    await symlink(path.resolve("examples/frosty"), current, "junction");
+    for (const name of ["publish", "delivery", "github"]) {
+      await expect(promisify(execFile)(process.execPath, [path.join(current, name + ".mjs")]))
+        .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("Use " + name + ".mjs") });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 async function replaceFile(bundle: string, file: string, contents: string) {
   const sums = path.join(bundle, "SHA256SUMS");
@@ -887,7 +901,7 @@ it("repairs a missing input in clean acceptance before handing the commit to rev
 }, 30_000);
 
 it.each(["direct", "fork"])("publishes the reviewed commit with an advancing base and resumes a dropped draft request (%s)", async mode => {
-  const backend = scriptedFakeAgent([{}, { verdict: "changes_requested" }, {}, { verdict: "approve" }].map(payload => ({
+  const backend = scriptedFakeAgent([{}, { verdict: "changes_requested" }, {}, { verdict: "approve" }, { verdict: "approve" }].map(payload => ({
     type: "emit" as const, envelope: { status: "success", payload, summary: "Check punctuation.", artifacts: [] },
   })));
   const open = backend.openStage.bind(backend);
@@ -1031,6 +1045,17 @@ else if (route === 'repos/example/ice/pulls/7') {
     expect(await git("rev-list", "--parents", "-1", "FETCH_HEAD")).toBe(replay.replayed_commit + " " + advanced);
     expect(await git("show", "FETCH_HEAD:README")).toBe("fixed!");
     expect(await git("show", "FETCH_HEAD:unrelated")).toBe("new on main");
+    const verify = (digest?: string) => cli("replay", [result.handoff, repo.root, "--original", approval,
+      ...(digest ? ["--approve", digest] : [])]);
+    const proposal = await verify();
+    expect(proposal.plan).toMatchObject({
+      original_candidate: result.reviewed_commit, replay_candidate: replay.replayed_commit,
+      remaining_corrections: 2, base: advanced, mode: "replay",
+    });
+    await expect(verify(approval)).rejects.toThrow("Approval does not match");
+    const reviewed = await verify(proposal.approval);
+    expect(reviewed).toMatchObject({ verdict: "approve", reviewed_commit: replay.replayed_commit });
+    expect(await verify(proposal.approval)).toEqual(reviewed);
     expect(await git("-C", remote, "rev-parse", ref)).toBe(result.reviewed_commit);
     expect((await readdir(bin)).includes("ready")).toBe(!fork);
     await writeFile(path.join(bin, "pr"), JSON.stringify([{ ...pr, state: "closed" }]));
@@ -1059,6 +1084,72 @@ else if (route === 'repos/example/ice/pulls/7') {
     await close();
     await repo.cleanup();
     await rm(bin, { recursive: true, force: true });
+  }
+}, 30_000);
+
+it.each(["approve", "needs_scope", "exhausted"])("handles failed replay acceptance within the original budget (%s)", async outcome => {
+  const scope = outcome === "needs_scope";
+  const steps = [
+    implement("broken"), implement("fixed"), review("approve", "OK"),
+    review(scope ? "needs_scope" : "approve", scope ? "Ask before expanding scope" : "Looks fine"),
+    implement("fixed for v2"), review("changes_requested", feedback),
+    implement("fixed for v2!"), review(outcome === "exhausted" ? "changes_requested" : "approve", "Final review"),
+  ];
+  const stages: StageRunInput[] = [];
+  const backend = scriptedFakeAgent(steps.map(({ summary, verdict }) => ({
+    type: "emit" as const, envelope: { status: "success", payload: verdict ? { verdict } : {}, summary, artifacts: [] },
+  })));
+  const open = backend.openStage.bind(backend);
+  backend.openStage = input => {
+    const edit = steps[stages.length]?.edit;
+    stages.push(input);
+    if (edit) writeFileSync(path.join(input.roots.cwd, "README"), edit + "\n");
+    return open(input);
+  };
+  const { host, target, table, close } = await setup(backend);
+  const repo = await initTempGitRepo();
+  const git = async (...args: string[]) => (await promisify(execFile)("git", args, { cwd: repo.root })).stdout.trim();
+  const cli = async (name: string, args: string[]) => JSON.parse((await promisify(execFile)(process.execPath,
+    ["examples/frosty/" + name + ".mjs", ...args], { env: { ...process.env, STAGEFLOW_URL: host.url } })).stdout);
+  try {
+    await table(target, "write_table", {
+      table: "delivery_specs", columns: { spec: "string" }, rows: [{ key: "fix", set: { spec: "Fix README for the current version." } }],
+    });
+    const args = [target, repo.root, "fix", "--model", "local/test", "--review-model", "other/test",
+      "--check", "grep -q fixed README && { test ! -f v2 || grep -q v2 README || { echo 'missing v2' >&2; exit 1; }; }",
+      "--publish-to", "example/ice", "--base-branch", "main"];
+    const { approval } = await cli("delivery", args);
+    const { handoff } = await cli("delivery", [...args, "--approve", approval]);
+    await writeFile(path.join(repo.root, "v2"), "");
+    await git("add", "v2");
+    await git("commit", "-m", "v2");
+    const verify = (digest?: string) => cli("replay", [handoff, repo.root, "--original", approval, ...(digest ? ["--approve", digest] : [])]);
+    const stale = await verify();
+    await git("commit", "--allow-empty", "-m", "another change");
+    await expect(verify(stale.approval)).rejects.toThrow("Approval does not match");
+    expect(stages).toHaveLength(3);
+    const proposal = await verify();
+    expect(proposal.plan.remaining_corrections).toBe(2);
+    if (outcome !== "approve") {
+      await expect(verify(proposal.approval)).rejects.toMatchObject({
+        code: 1, stdout: expect.stringContaining(scope ? "needs_scope" : "changes_requested"),
+      });
+      expect(stages).toHaveLength(scope ? 4 : 8);
+      return;
+    }
+    const result = await verify(proposal.approval);
+    expect(stages.map(s => s.stage.id)).toEqual(["implement", "implement", "review", "review", "implement", "review", "implement", "review"]);
+    expect(stages[4].task.input?.feedback).toContain("missing v2");
+    expect(stages[6].task.input?.feedback).toBe(feedback);
+    expect(result.rounds.map((round: { attempts: number }) => round.attempts)).toEqual([1, 1]);
+    expect(result.reviewed_commit).not.toBe(proposal.plan.replay_candidate);
+    expect(await git("-C", result.checkout, "rev-parse", "HEAD^")).toBe(await git("rev-parse", "HEAD"));
+    expect(await git("-C", result.checkout, "show", "HEAD:README")).toBe("fixed for v2!");
+    expect(result).not.toHaveProperty("handoff");
+    expect(await verify(proposal.approval)).toEqual(result);
+  } finally {
+    await close();
+    await repo.cleanup();
   }
 }, 30_000);
 

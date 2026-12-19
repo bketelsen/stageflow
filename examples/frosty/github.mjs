@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { runWatches } from "./watch.mjs";
+import { isMain } from "./isMain.mjs";
 
 const columns = {
   repo: "string", snapshot: "string", observed_at: "string", kind: "string", url: "string",
@@ -129,7 +129,7 @@ export async function collect(project, names, base, token, due = false) {
   }
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (isMain(import.meta)) {
   const due = process.argv[2] === "--due";
   const [project, ...names] = process.argv.slice(due ? 3 : 2);
   collect(project, names, process.env.STAGEFLOW_URL || "http://127.0.0.1:3847", process.env.STAGEFLOW_CONTROL_TOKEN, due)

@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { isMain } from "./isMain.mjs";
 
 const execute = promisify(execFile);
 async function git(cwd, ...args) {
@@ -115,7 +115,7 @@ solutions. Avoid prescribing an implementation. Use needs_scope if a new decisio
   return { implement, review };
 }
 
-async function launch(call, plan, approval, {
+export async function launch(call, plan, approval, {
   checkout, source = plan.repository, commit = plan.base, definition, goal = plan.spec, context,
 }) {
   const receipt = path.join(checkout, ".git", "frosty-run.json");
@@ -153,14 +153,19 @@ function head(repository) {
   return git(repository, "rev-parse", "--verify", "HEAD^{commit}");
 }
 
-async function finish(call, runId, stageId) {
+export async function waitForAttempt(call, runId, stageId) {
   console.error(`Following ${stageId} run ${runId}`);
   let result;
   do {
     result = await call("wait_run", { runId, until: "terminal", timeout_ms: 30_000 });
   } while (result.reason === "timeout");
   const { attempts } = await call("get_stage", { runId, stageId, view: "verification" });
-  return stageResult(result.run, attempts, stageId);
+  return { run: result.run, attempts };
+}
+
+async function finish(call, runId, stageId) {
+  const { run, attempts } = await waitForAttempt(call, runId, stageId);
+  return stageResult(run, attempts, stageId);
 }
 
 export function stageResult(run, attempts, stageId) {
@@ -178,11 +183,11 @@ export function stageResult(run, attempts, stageId) {
   return { envelope, attempts: attempts.length, evidence };
 }
 
-async function reviewedRun(call, plan, approval, directory, definitions) {
+export async function reviewedRun(call, plan, approval, directory, definitions, {
+  source = plan.repository, commit = plan.base, feedback, remaining = definitions.implement.stages[0].on_verify_fail.max_attempts,
+} = {}) {
   await mkdir(directory, { recursive: true });
   const rounds = [];
-  let remaining = definitions.implement.stages[0].on_verify_fail.max_attempts;
-  let source = plan.repository, commit = plan.base, feedback;
   while (remaining > 0) {
     const round = rounds.length + 1;
     const implement = structuredClone(definitions.implement);
@@ -216,6 +221,34 @@ async function reviewedRun(call, plan, approval, directory, definitions) {
   }
 }
 
+export async function withHost(action) {
+  const client = new Client({ name: "frosty-delivery", version: "1" });
+  const token = process.env.STAGEFLOW_CONTROL_TOKEN;
+  const base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847";
+  async function call(name, args) {
+    const result = await client.callTool({ name, arguments: args });
+    if (result.isError) {
+      const message = result.content[0].text;
+      const error = new Error(message);
+      try {
+        error.rejected = typeof JSON.parse(message).error === "string";
+      } catch {
+        // An unstructured error can arrive after the Host accepted a run.
+      }
+      throw error;
+    }
+    return JSON.parse(result.content[0].text);
+  }
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp?toolsets=tables", base), {
+      requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    }));
+    return await action(call);
+  } finally {
+    await client.close();
+  }
+}
+
 async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -242,27 +275,7 @@ async function main() {
     await git(repository, "check-ref-format", "refs/heads/" + branch);
     target = { repo, branch, push_to: fork ?? repo, summary: values["public-summary"], ready_after_ci: !values["draft-only"] };
   }
-  const client = new Client({ name: "frosty-delivery", version: "1" });
-  const token = process.env.STAGEFLOW_CONTROL_TOKEN;
-  const base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847";
-  async function call(name, args) {
-    const result = await client.callTool({ name, arguments: args });
-    if (result.isError) {
-      const message = result.content[0].text;
-      const error = new Error(message);
-      try {
-        error.rejected = typeof JSON.parse(message).error === "string";
-      } catch {
-        // An unstructured error can arrive after the Host accepted a run.
-      }
-      throw error;
-    }
-    return JSON.parse(result.content[0].text);
-  }
-  try {
-    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp?toolsets=tables", base), {
-      requestInit: { headers: token ? { Authorization: `Bearer ${token}` } : {} },
-    }));
+  return withHost(async call => {
     let spec, after;
     do {
       const page = await call("read_table", { project_root, table: "delivery_specs", after });
@@ -299,12 +312,10 @@ async function main() {
     }
     console.log(JSON.stringify(result, null, 2));
     if (reviewer !== undefined && !result.reviewed_commit) process.exitCode = 1;
-  } finally {
-    await client.close();
-  }
+  });
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (isMain(import.meta)) {
   main().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;
