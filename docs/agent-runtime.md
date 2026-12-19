@@ -46,6 +46,8 @@ An agent can use any server defined in the project `.mcp.json` **or saved from t
 
 ### Stageflow tools
 
+When a project agent lists or edits catalog files, validates pipelines, starts runs, works with functions or manages triggers, an omitted `project_root` defaults to the conversation's project. Register the project or use the workspace for catalog work. An explicit project selection still works. Reruns use the original run. Table tools remain bound to the conversation's project.
+
 An agent can be given Stageflow's own tools (the ones in [MCP tools](mcp.md#tools)), whole groups or one at a time. Each tool has a group and a risk (`read`, `write`, `destructive`, `external`). Host MCP `tools/list` maps that same risk to wire annotations; see [Tool list shape](mcp.md#tool-list-shape).
 
 | Group | Tools | Notes |

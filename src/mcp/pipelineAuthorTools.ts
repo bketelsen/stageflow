@@ -163,7 +163,7 @@ export function registerPipelineAuthorTools(server: McpServer, deps: McpToolDeps
   server.registerTool(
     "write_pipeline",
     {
-      description: "Create or update a pipeline package on disk.",
+      description: "Create with directory, id, model and stages. Stage fields include id, system_prompt, io.input.schema, io.output.schema, entry and route ([{to: 'next_id'}]). Update with path and patch.",
       inputSchema: writePipelineFlatSchema,
     },
     guarded(async (args: unknown) => {
@@ -210,7 +210,7 @@ export function registerPipelineAuthorTools(server: McpServer, deps: McpToolDeps
     "write_stage",
     {
       description:
-        "Create or update stages on disk. With a pipeline path, create adds a stage; update patches a stage. Without a pipeline path, create makes a standalone stage file; update with content overwrites a stage file.",
+        "Add or patch a stage in a pipeline, or create or overwrite a standalone stage file.",
       inputSchema: writeStageFlatSchema,
     },
     guarded(async (args: unknown) => {

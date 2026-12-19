@@ -1337,7 +1337,7 @@ export function AgentDefinitionForm({
             <Field
               label="Always on"
               changed={changed(def.limits.always_on, saved?.limits.always_on)}
-              hint="One conversation that never ends by time or turns, for a channel like iMessage. It carries on after a failure or restart. The cost limit then counts per day."
+              hint="Removes idle and turn limits for new sessions. Continue session returns to the most recent open console chat on its original version. New session starts a separate chat. The cost limit applies over 24 hours."
             >
               <Toggle on={def.limits.always_on} onChange={update ? (always_on) => update({ ...def, limits: { ...def.limits, always_on } }) : undefined} label="Always on" />
             </Field>

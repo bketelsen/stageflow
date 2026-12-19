@@ -1,4 +1,5 @@
 import type { ChannelService } from "../channels/service.js";
+import { findCatalogRoot, resolveCatalogRoots } from "../config/resolveCatalogRoots.js";
 import { listSkills } from "../config/listSkills.js";
 import { listProjectMcpCatalog } from "../config/resolveStageMcpServers.js";
 import { channelInboundConnections } from "./communications/channelConnections.js";
@@ -212,6 +213,8 @@ export async function createAgentHostContext(options: {
       functionInvoker: functions,
       ...(options.toolkitDeps
         ? {
+            isCatalogRoot: async (owner, root) =>
+              !!findCatalogRoot(await resolveCatalogRoots({ store: options.toolkitDeps!.store, owner }), root),
             toolkit: () =>
               (toolkit ??= buildToolkit({
                 ...options.toolkitDeps!,

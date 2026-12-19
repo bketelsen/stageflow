@@ -166,6 +166,21 @@ describe("run_stage — standalone stage execution (MCP)", () => {
     });
   });
 
+  it("runs an inline stage in the selected project", async () => {
+    const other = await initTempGitRepo();
+    try {
+      await withServer([emitOk()], async (base, store) => {
+        await store.ensureProject(LOCAL_OWNER, other.root);
+        const runId = await runAndWait(base, store, {
+          project_root: other.root, stage: checkStage(), task: { id: "t", goal: "check" },
+        });
+        expect((await store.readRunMeta(LOCAL_OWNER, runId)).project_root).toBe(other.root);
+      });
+    } finally {
+      await other.cleanup();
+    }
+  });
+
   it("passes task.checkout through exactly as a normal pipeline run would", async () => {
     await withServer([emitOk()], async (base, store) => {
       const runId = await runAndWait(base, store, {

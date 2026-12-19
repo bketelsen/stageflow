@@ -21,6 +21,7 @@ import { useAgentDetail, useEditorOptions, useResource } from "../model/hooks";
 import { sessionStatusView } from "../model/sessionStatus";
 import { consumeAgentCreated } from "../useAgent";
 import { ConfirmDialog } from "../editor/Dialogs";
+import { findContinuation } from "./continuationPath";
 import { AgentEvalsSection, agentEvaluateTarget, useAgentEvals } from "./AgentEvalsSection";
 import { Button, KeyValue, PageFooter, SelectField, Tabs } from "../ui"
 import { PageHeader } from "../../shell/PageHeader";;
@@ -101,8 +102,8 @@ function SummaryAside({ detail }: { detail: AgentDetail }) {
         <div className="flex flex-col gap-4">
           <KeyValue label="Version" value={`v${agent.revision}`} />
           <KeyValue label="Model" value={<span className={MONO}>{modelLabel(definition?.model ?? null)}</span>} />
-          <KeyValue label="Messages per session" value={definition ? String(definition.limits.max_turns) : "—"} />
-          <KeyValue label="Close after idle" value={definition ? `${definition.limits.session_minutes} minutes idle` : "—"} />
+          <KeyValue label="Messages per session" value={definition?.limits.always_on ? "Unlimited" : definition ? String(definition.limits.max_turns) : "—"} />
+          <KeyValue label="Close after idle" value={definition?.limits.always_on ? "Never" : definition ? `${definition.limits.session_minutes} minutes idle` : "—"} />
         </div>
       </section>
       <section className="flex flex-col gap-4">
@@ -334,6 +335,26 @@ function AgentReports({ id, root }: { id: string; root: string }) {
   );
 }
 
+function SessionActions({ detail }: { detail: AgentDetail }) {
+  const { agent, projectRoot } = detail;
+  const recent = useResource(
+    detail.definition?.limits.always_on && agent.stats.total ? JSON.stringify([projectRoot, agent.id, agent.revision]) : null,
+    () => findContinuation(cursor => agentsApi.sessions(agent.id, { source: "console", project_root: projectRoot, limit: PAGE_SIZE, cursor }), projectRoot),
+    { kind: "agent" },
+  );
+  const resume = recent.data;
+  return (
+    <>
+      <Button disabled={recent.loading} variant={resume || recent.loading ? "secondary" : "primary"} onClick={() => navigate(agentSessionPath(agent.id, "new", projectRoot))}>
+        New session
+      </Button>
+      {resume && <Button variant="primary" onClick={() => navigate(resume.path)}>
+        Continue session{resume.revision !== agent.revision ? ` (v${resume.revision})` : ""}
+      </Button>}
+    </>
+  );
+}
+
 export function AgentDetailPage({ agentId }: { agentId: string }) {
   useHostInfo();
   const { detail, loading, error, missing, setDetail } = useAgentDetail(agentId);
@@ -382,9 +403,7 @@ export function AgentDetailPage({ agentId }: { agentId: string }) {
                 </Button>
                 <Button onClick={() => navigate(evalsHref)}>Evaluate</Button>
                 <Button onClick={() => navigate(agentPath(agent.id, "edit"))}>Edit agent</Button>
-                <Button variant="primary" onClick={() => navigate(agentSessionPath(agent.id, "new"))}>
-                  New session
-                </Button>
+                <SessionActions detail={detail} />
               </>
             ) : (
               <>
