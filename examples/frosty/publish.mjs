@@ -2,10 +2,11 @@ import { execFile } from "node:child_process";
 import { constants, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { parse } from "yaml";
 import { readyAfterCi } from "./ci.mjs";
-import { digest, reviewedPipelines, stageResult } from "./delivery.mjs";
+import { digest, replayDecision, replayPlan, reviewedPipelines, stageResult } from "./delivery.mjs";
 import { isMain } from "./isMain.mjs";
 
 const execute = promisify(execFile);
@@ -24,7 +25,7 @@ async function hostRead(route) {
   return response.json();
 }
 
-async function verifyRun(id, definition, goal, input) {
+async function verifyRun(id, definition, goal, input, result = stageResult) {
   const stage = definition.stages[0].id;
   const route = "/api/runs/" + encodeURIComponent(id);
   const run = await hostRead(route + "/export");
@@ -35,16 +36,35 @@ async function verifyRun(id, definition, goal, input) {
     throw new Error(`Host ${stage} run does not match the approved plan.`);
   }
   const { attempts } = await hostRead(route + "/stages/" + stage + "/verification");
-  return stageResult(run, attempts, stage);
+  return result(run, attempts, stage);
 }
 
 // The handoff supplies run IDs. Only the Host supplies verdicts, attempts and candidate IDs.
-export async function verifiedCandidate({ plan, runs }, approval) {
+export async function verifiedCandidate(handoff, approval) {
+  const { plan, runs } = handoff;
+  if (plan.mode === "update-pr") return verifiedUpdate(handoff, approval);
   if (digest(plan) !== approval || plan.mode !== "draft-pr") throw new Error("Expected an approved draft PR plan.");
   const definitions = reviewedPipelines(plan.model, plan.review_model, plan.check, plan.base);
   if (digest(definitions) !== plan.pipeline_sha256) throw new Error("Use the approved pipeline version.");
-  let remaining = definitions.implement.stages[0].on_verify_fail.max_attempts;
-  let feedback;
+  const verified = await verifyRounds(plan, approval, definitions, runs, definitions.implement.stages[0].on_verify_fail.max_attempts);
+  return { ...verified, branchApproval: approval };
+}
+
+async function verifiedUpdate({ plan, original, replay_review, runs }, approval) {
+  if (digest(plan) !== approval) throw new Error("Expected the approved PR update plan.");
+  const prior = await verifiedCandidate(original, plan.original_approval);
+  const { plan: expected, pipelines: definitions } = replayPlan(original.plan, prior, plan);
+  if (!isDeepStrictEqual(plan, expected)) throw new Error("Update does not match the original delivery.");
+  const candidate = plan.replay_candidate;
+  const decision = await verifyRun(replay_review, definitions.replay, "Review the candidate against the approved spec.",
+    { ...plan, approval, candidate }, (run, attempts) => replayDecision(run, attempts, candidate));
+  if (decision.verdict === "approve" && !runs.length) return { ...prior, candidate };
+  if (decision.verdict !== "changes_requested" || !prior.remaining) throw new Error("No approved update.");
+  const corrected = await verifyRounds(plan, approval, definitions, runs, prior.remaining, decision.feedback);
+  return { ...corrected, branchApproval: prior.branchApproval };
+}
+
+async function verifyRounds(plan, approval, definitions, runs, remaining, feedback) {
   for (const [i, round] of runs.entries()) {
     definitions.implement.stages[0].on_verify_fail.max_attempts = remaining;
     const work = await verifyRun(round.implementation, definitions.implement, plan.spec,
@@ -107,10 +127,38 @@ export async function previewRebase(cwd, base, tip, candidate, output) {
   return { replay: "needs_verification", replayed_commit: replayed, bundle: output };
 }
 
-async function publish(cwd, directory, plan, approval, candidate, preview) {
+async function hasApproval(api, pull) {
+  const pages = await api(pull + "/reviews?per_page=100", "--paginate", "--slurp");
+  const decisions = new Map();
+  for (const review of pages.flat()) {
+    if (["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(review.state)) {
+      decisions.set(review.user?.id ?? "deleted-" + review.id, review.state);
+    }
+  }
+  return [...decisions.values()].includes("APPROVED");
+}
+
+async function recordUpdate(api, pr, plan, candidate, remaining) {
+  const route = "repos/" + plan.target.repo + "/issues/" + pr.number + "/comments";
+  const marker = `<!-- frosty-update ${plan.original_candidate} ${candidate} -->`;
+  const pages = await api(route + "?per_page=100", "--paginate", "--slurp");
+  if (pages.flat().some(comment => comment.body?.includes(marker))) return;
+  const count = plan.remaining_corrections - remaining;
+  const kind = count === 0 ? "Mechanical replay" : `Replay with ${count} correction attempt${count === 1 ? "" : "s"}`;
+  const body = [
+    `**Frosty updated this PR.** ${kind} on \`${plan.base}\`.`,
+    `Previous head \`${plan.original_candidate}\` → new head \`${candidate}\`.`,
+    "Clean acceptance and independent model review passed. Please review the new head before merging. Earlier approvals may still appear on this PR.",
+    marker,
+  ].join("\n\n");
+  await api(route, "-X", "POST", "-f", "body=" + body);
+}
+
+async function publish(cwd, directory, plan, { candidate, branchApproval, remaining }, preview, allowedHead) {
   const { repo, branch, push_to: pushTo, summary } = plan.target;
   const crossRepo = pushTo.toLowerCase() !== repo.toLowerCase();
-  const head = "frosty/" + approval;
+  const update = plan.mode === "update-pr";
+  const head = "frosty/" + branchApproval;
   const ref = "refs/heads/" + head;
   const git = gitAt(cwd);
   const ghOptions = { cwd, timeout: 30_000, killSignal: "SIGKILL" };
@@ -139,9 +187,9 @@ async function publish(cwd, directory, plan, approval, candidate, preview) {
   const pulls = "repos/" + repo + "/pulls";
   const [owner, name] = pushTo.split("/");
   const label = owner + ":" + head;
-  function confirm(pr) {
+  function confirm(pr, expected = candidate) {
     if (pr.state !== "open" || pr.base.repo.id !== target.id || pr.base.ref !== branch ||
-        pr.head.repo?.id !== source.id || pr.head.ref !== head || pr.head.sha !== candidate) {
+        pr.head.repo?.id !== source.id || pr.head.ref !== head || pr.head.sha !== expected) {
       throw new Error("PR changed or closed. Inspect " + pr.html_url);
     }
     return pr;
@@ -152,13 +200,39 @@ async function publish(cwd, directory, plan, approval, candidate, preview) {
       "pr", action, String(pr.number), "--repo", "github.com/" + repo, ...args,
     ], ghOptions)).stdout;
     const reload = async () => confirm(await api(pulls + "/" + pr.number));
-    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, api, gh, reload, checkBase }) : pr;
+    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, api, gh, reload, checkBase, update }) : pr;
     await checkBase();
     return { url: result.html_url, draft: result.draft, base_tip: baseTip, base_advanced: baseTip !== plan.base };
   }
   const prs = await api(pulls + "?state=all&head=" + encodeURIComponent(label));
   const existing = prs.find(pr => pr.head.repo?.id === source.id);
   const current = await tip();
+  if (update && preview === undefined) {
+    if (!existing || !current) throw new Error("Update requires the original open PR and branch.");
+    const pull = pulls + "/" + existing.number;
+    const refresh = () => api(pull);
+    if (current !== candidate) {
+      if (current !== plan.original_candidate) throw new Error("Another commit replaced the reviewed head.");
+      await checkBase();
+      const pr = confirm(await refresh(), current);
+      if (await hasApproval(api, pull) && allowedHead !== current) {
+        throw new Error(`Existing approval on ${pr.html_url}. To replace this reviewed head, repeat with --allow-approved-head ${current}.`);
+      }
+      await git("push", "--force-with-lease=" + ref + ":" + current, remote, candidate + ":" + ref);
+      if (await tip() !== candidate) throw new Error("PR head changed during update.");
+    }
+    // The PR API can briefly lag behind Git. Never read CI from the previous head.
+    let pr = await refresh();
+    for (const ms of [500, 1000, 2000, 4000]) {
+      if (pr.head.sha !== plan.original_candidate) break;
+      confirm(pr, plan.original_candidate);
+      await delay(ms);
+      pr = await refresh();
+    }
+    confirm(pr);
+    await recordUpdate(api, pr, plan, candidate, remaining);
+    return finish(pr);
+  }
   if (current && current !== candidate) throw new Error("Publication branch already has another commit.");
   if (preview !== undefined) {
     if (!existing || !current) throw new Error("Preview requires an existing Frosty PR and branch.");
@@ -177,8 +251,8 @@ async function publish(cwd, directory, plan, approval, candidate, preview) {
   await checkBase();
   const body = [
     summary,
-    `Frosty ran the approved acceptance command in a clean checkout and obtained independent model review of ${candidate}.`,
-    `The change was developed against ${plan.base}. Check the diff and current CI before merging. A human decides whether to merge.`,
+    `Frosty opened this PR with ${candidate} on ${plan.base} after clean acceptance and independent model review.`,
+    "The branch may be updated after review. Check the current head, diff and CI before merging. A human decides whether to merge.",
   ].filter(Boolean).join("\n\n");
   return finish(await api(pulls, "-X", "POST", "-F", "draft=true", "-f", "base=" + branch,
     "-f", "head=" + (crossRepo ? label : head), ...(crossRepo ? ["-f", "head_repo=" + name] : []),
@@ -187,18 +261,18 @@ async function publish(cwd, directory, plan, approval, candidate, preview) {
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    approve: { type: "string" }, "preview-rebase": { type: "string" },
+    approve: { type: "string" }, "preview-rebase": { type: "string" }, "allow-approved-head": { type: "string" },
   } });
   if (positionals.length !== 1 || !values.approve || values["preview-rebase"] === "") {
-    throw new Error("Use publish.mjs HANDOFF --approve SHA256 [--preview-rebase FILE]");
+    throw new Error("Use publish.mjs HANDOFF --approve SHA256 [--preview-rebase FILE] [--allow-approved-head SHA]");
   }
   const directory = path.resolve(positionals[0]);
   const handoff = JSON.parse(await readFile(path.join(directory, "delivery.json"), "utf8"));
-  const { candidate } = await verifiedCandidate(handoff, values.approve);
+  const verified = await verifiedCandidate(handoff, values.approve);
   const cwd = await mkdtemp(path.join(tmpdir(), "frosty-publish-"));
   try {
-    const result = await publish(cwd, directory, handoff.plan, values.approve, candidate, values["preview-rebase"]);
-    console.log(JSON.stringify({ ...result, candidate }));
+    const result = await publish(cwd, directory, handoff.plan, verified, values["preview-rebase"], values["allow-approved-head"]);
+    console.log(JSON.stringify({ ...result, candidate: verified.candidate }));
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

@@ -221,6 +221,57 @@ export async function reviewedRun(call, plan, approval, directory, definitions, 
   }
 }
 
+export function replayPlan(original, prior, { mode, repository, base, replay_candidate }) {
+  const pipelines = reviewedPipelines(original.model, original.review_model, original.check, base);
+  // A mechanical replay needs a fresh verdict and clean acceptance, but no implementation turn.
+  pipelines.replay = structuredClone(pipelines.review);
+  pipelines.replay.stages[0].verify.push(
+    { id: "decision", type: "command", run: `attempts="$STAGEFLOW_RUN_WORKSPACE/stages/review/attempts"
+latest=$(ls -1 "$attempts" | sort -n | tail -1)
+file="$attempts/$latest/completion-candidate-envelope.json"
+if test -f "$file"; then cat "$file"; fi` },
+    pipelines.implement.stages[0].verify.find(c => c.id === "acceptance"),
+  );
+  const plan = {
+    ...original, mode, repository, base, original_approval: digest(original),
+    original_candidate: prior.candidate, replay_candidate, remaining_corrections: prior.remaining,
+    pipeline_sha256: digest(pipelines),
+  };
+  return { plan, pipelines };
+}
+
+export function replayDecision(run, attempts, candidate) {
+  const latest = attempts.at(-1);
+  const acceptance = latest?.checks.find(c => c.check_id === "acceptance");
+  const reviewed = latest?.checks.find(c => c.check_id === "reviewed" && c.status === "passed");
+  if (reviewed?.evidence?.stdout?.trim() !== candidate) throw new Error("Replay review did not confirm the candidate.");
+  let feedback, verdict;
+  if (acceptance?.status === "failed" && run.status === "failed") {
+    // Failed verification suppresses the stage envelope. Keep an explicit scope decision even then.
+    const decision = latest.checks.find(c => c.check_id === "decision" && c.status === "passed");
+    const envelope = JSON.parse(decision?.evidence?.stdout || "null");
+    if (!envelope?.payload?.verdict) throw new Error("Cannot recover the replay verdict. Inspect " + run.run_id);
+    const evidence = acceptance.evidence;
+    feedback = [envelope.summary, "Clean acceptance failed.", evidence?.stderr, evidence?.stdout].filter(Boolean).join("\n");
+    verdict = envelope.payload.verdict === "needs_scope" ? "needs_scope" : "changes_requested";
+  } else {
+    const { envelope } = stageResult(run, attempts, "review");
+    if (acceptance?.status !== "passed") throw new Error("Missing replay acceptance evidence.");
+    verdict = envelope.payload.verdict;
+    feedback = envelope.summary;
+  }
+  return { verdict, feedback };
+}
+
+export async function writeHandoff(plan, result, extra = {}) {
+  const handoff = path.join(result.directory, "handoff");
+  await mkdir(handoff, { recursive: true });
+  await git(result.checkout, "bundle", "create", path.join(handoff, "candidate.bundle"), "HEAD", "^" + plan.base);
+  const runs = (result.rounds ?? []).map(({ implementation, review }) => ({ implementation, review }));
+  await writeFile(path.join(handoff, "delivery.json"), JSON.stringify({ plan, runs, ...extra }));
+  return handoff;
+}
+
 export async function withHost(action) {
   const client = new Client({ name: "frosty-delivery", version: "1" });
   const token = process.env.STAGEFLOW_CONTROL_TOKEN;
@@ -303,12 +354,7 @@ async function main() {
       ? await launch(call, plan, approval, { checkout, definition })
       : await reviewedRun(call, plan, approval, checkout, definition);
     if (target && result.reviewed_commit) {
-      const handoff = path.join(checkout, "handoff");
-      await mkdir(handoff, { recursive: true });
-      await git(result.checkout, "bundle", "create", path.join(handoff, "candidate.bundle"), "HEAD", "^" + commit);
-      const runs = result.rounds.map(({ implementation, review }) => ({ implementation, review }));
-      await writeFile(path.join(handoff, "delivery.json"), JSON.stringify({ plan, runs }));
-      result.handoff = handoff;
+      result.handoff = await writeHandoff(plan, result);
     }
     console.log(JSON.stringify(result, null, 2));
     if (reviewer !== undefined && !result.reviewed_commit) process.exitCode = 1;
