@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { parse } from "yaml";
+import { readyAfterCi } from "./ci.mjs";
 import { digest, reviewedPipelines, stageResult } from "./delivery.mjs";
 
 const execute = promisify(execFile);
@@ -76,9 +77,11 @@ async function publish(cwd, directory, plan, approval, candidate) {
   }
   const remote = "git@github.com:" + pushTo + ".git";
   const tip = async () => (await git("ls-remote", "--refs", remote, ref)).split("\t")[0];
+  let baseTip;
   async function checkBase() {
     await git("fetch", "--quiet", "--no-tags", "git@github.com:" + repo + ".git", "refs/heads/" + branch);
-    if (await git("merge-base", plan.base, "FETCH_HEAD").catch(() => "") !== plan.base) {
+    baseTip = await git("rev-parse", "FETCH_HEAD");
+    if (await git("merge-base", plan.base, baseTip).catch(() => "") !== plan.base) {
       throw new Error("The target branch no longer contains the approved base. Preview again.");
     }
   }
@@ -101,7 +104,20 @@ async function publish(cwd, directory, plan, approval, candidate) {
         pr.head.repo?.id !== source.id || pr.head.ref !== head || pr.head.sha !== candidate) {
       throw new Error("PR changed or closed. Inspect " + pr.html_url);
     }
-    return pr.html_url;
+    return pr;
+  }
+  async function finish(pr) {
+    confirm(pr);
+    const gh = async (action, ...args) => (await execute("gh", [
+      "pr", action, String(pr.number), "--repo", "github.com/" + repo, ...args,
+    ], { cwd })).stdout;
+    const reload = async () => {
+      const current = confirm(await api(pulls + "/" + pr.number));
+      if (current.base.sha !== baseTip) await checkBase();
+      return current;
+    };
+    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, gh, reload }) : pr;
+    return { url: result.html_url, draft: result.draft, base_tip: baseTip, base_advanced: baseTip !== plan.base };
   }
   const prs = await api(pulls + "?state=all&head=" + encodeURIComponent(label));
   const existing = prs.find(pr => pr.head.repo?.id === source.id);
@@ -109,7 +125,7 @@ async function publish(cwd, directory, plan, approval, candidate) {
   if (current && current !== candidate) throw new Error("Publication branch already has another commit.");
   if (existing) {
     if (!current) throw new Error("Publication branch is missing. Inspect " + existing.html_url);
-    return confirm(existing);
+    return finish(existing);
   }
   // The empty lease permits creation only, even if another writer raced the lookup.
   if (!current) await git("push", "--force-with-lease=" + ref + ":", remote, candidate + ":" + ref);
@@ -120,7 +136,7 @@ async function publish(cwd, directory, plan, approval, candidate) {
     `Frosty ran the approved acceptance command in a clean checkout and obtained independent model review of ${candidate}.`,
     `The change was developed against ${plan.base}. Check the diff and current CI before merging. A human decides whether to merge.`,
   ].filter(Boolean).join("\n\n");
-  return confirm(await api(pulls, "-X", "POST", "-F", "draft=true", "-f", "base=" + branch,
+  return finish(await api(pulls, "-X", "POST", "-F", "draft=true", "-f", "base=" + branch,
     "-f", "head=" + (crossRepo ? label : head), ...(crossRepo ? ["-f", "head_repo=" + name] : []),
     "-f", "title=Frosty: " + plan.key, "-f", "body=" + body));
 }
@@ -133,8 +149,8 @@ async function main() {
   const candidate = await verifiedCandidate(handoff, values.approve);
   const cwd = await mkdtemp(path.join(tmpdir(), "frosty-publish-"));
   try {
-    const url = await publish(cwd, directory, handoff.plan, values.approve, candidate);
-    console.log(JSON.stringify({ url, candidate }));
+    const result = await publish(cwd, directory, handoff.plan, values.approve, candidate);
+    console.log(JSON.stringify({ ...result, candidate }));
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

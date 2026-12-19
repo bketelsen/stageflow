@@ -165,7 +165,15 @@ node examples/frosty/publish.mjs "$HANDOFF" --approve "$APPROVAL"
 
 The publisher reads the run IDs and checks the original tasks, pipelines, attempt counts, commit evidence and verdicts with the Host. It imports the bundle into a temporary bare repository, checks the parent and current remote base, and pushes the approved commit to a new `frosty/<approval>` branch. It opens a draft PR automatically. No candidate code runs on the publisher. The title uses the spec key, so choose a public-safe key.
 
-If interrupted, repeat the publisher command. It reuses the correct branch and open PR, and stops on a different head or a closed PR. The approved commit stays pinned to its original parent. CI and human reviewers assess compatibility with newer changes. If the target branch no longer contains the approved base, preview a new plan. The example creates unsigned commits. Check your signing and sign-off requirements before enabling publication. This pilot leaves the PR in draft for CI and human review. It never merges.
+If interrupted, repeat the publisher command. It reuses the correct branch and open PR, and stops on a different head or a closed PR. The approved commit stays pinned to its original parent. CI and human reviewers assess compatibility with newer changes. If the target branch no longer contains the approved base, preview a new plan. The example creates unsigned commits. Check your signing and sign-off requirements before enabling publication. The publisher never merges.
+
+### Wait for CI and request human review
+
+New publication plans enable `target.ready_after_ci` by default. Add `--draft-only` before previewing to keep the PR in draft, for example when the repository only runs CI after a human marks it ready. Earlier approvals without this setting keep their draft-only behavior.
+
+Leave the publisher running. It polls GitHub every 15 seconds for required checks. If GitHub reports none as required, it follows all reported checks. A passing result needs at least one pass and no outstanding, failed or cancelled checks in that set. The publisher checks the open PR’s branch and commit again before requesting review. Failed or cancelled checks, two minutes of absent or entirely skipped checks, and GitHub errors leave the draft for inspection. Run the same command again after resolving the problem. The publisher can only evaluate checks visible to GitHub at polling time.
+
+The result includes `draft`, the observed `base_tip` and `base_advanced`. A newer base alone leaves the reviewed commit intact. If an update is required, see the [local rebase trial](../../docs/agents/tables-pilot-results.md#replaying-one-commit-on-a-new-base).
 
 ## Export and review
 

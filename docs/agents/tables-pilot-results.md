@@ -222,3 +222,22 @@ In a separate live dry run on a synthetic repository, Qwen corrected a stale exp
 ### Draft PR handoff
 
 The [publisher trial](../../examples/frosty/README.md#hand-a-reviewed-commit-to-the-draft-pr-publisher) used a real Host with scripted stages, local bare Git remotes and a stand-in for the GitHub CLI. It checked the original approval and run history after a review correction, rejected a dry-run approval, an incomplete review, a substituted bundle and a rewritten base, and pushed only the reviewed commit. A simulated failure after the push left the branch available for a retry. The publisher stopped when the branch changed, reused the matching open PR and respected a closed PR. The publisher allowed a normal advance on the base branch and left it untouched. Both direct and fork publication included an in-scope workflow change. No external PR was opened by the pilot.
+
+### Replaying one commit on a new base
+
+The publisher reports when the target branch advances. The following experiment ran locally in a disposable Incus VM with Git 2.47.3. It made no remote changes.
+
+Frosty produces one commit with the approved base as its only parent. We used `git merge-tree --write-tree --merge-base=<approved-base> <new-tip> <candidate>` to replay the change without touching a working tree. A clean result gave us a tree. We made a single commit with `git commit-tree`, the new tip as parent and fixed author, committer, timestamps and message. Repeating the operation two seconds later produced the same commit ID. That result assumes the same inputs, Git version and merge configuration.
+
+| Change on main | Result |
+| --- | --- |
+| An unrelated README edit | Replay matched the tree from an ordinary cherry-pick. Tests passed. |
+| A behavior change in a different file | Git replayed the test edit cleanly. Acceptance failed. |
+| A competing edit to the same assertion | Git reported a conflict. The trial stopped before making a commit. |
+| The fix had already landed | The resulting tree matched the new tip. There was nothing to publish. |
+
+**Proposed policy.** Leave a mergeable PR alone when main advances. Offer an update when repository rules require one, a conflict appears, or the operator asks for one. Make permission to follow later bases an explicit choice in the original approval. An approval pinned to one base still needs a new decision to change that base.
+
+For an authorized update, record the old head and new base, replay once per pair and repeat clean acceptance and independent review on the new commit. A mechanical replay costs no correction. A conflict or failing check gives the implementing model the evidence and its remaining in-scope corrections. A scope change still goes to the operator. Update only Frosty’s branch with a lease on the exact old head, then follow CI again. Stop if another contributor has changed the branch. Humans merge.
+
+The publisher currently reports base movement. It does not rewrite a published branch.

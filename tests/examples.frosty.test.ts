@@ -915,7 +915,7 @@ it.each(["direct", "fork"])("publishes the reviewed commit with an advancing bas
     ["examples/frosty/" + name + ".mjs", ...args], { env })).stdout);
   const args = [target, repo.root, "fix", "--model", "local/test", "--check", "grep -q fixed README", "--review-model", "other/test"];
   const draft = [...args, "--publish-to", "example/ice", "--base-branch", "main", "--public-summary", "Update the examples.",
-    ...(fork ? ["--fork", "bot/ice-fork"] : [])];
+    ...(fork ? ["--fork", "bot/ice-fork", "--draft-only"] : [])];
   try {
     await git("config", "--global", "url." + upstream + ".insteadOf", "git@github.com:example/ice.git");
     await git("init", "--bare", "--quiet", upstream);
@@ -927,10 +927,22 @@ it.each(["direct", "fork"])("publishes the reviewed commit with an advancing bas
     await writeFile(path.join(bin, "gh"), `#!/usr/bin/env node
 const fs = require('node:fs'), dir = process.env.FAKE_GH_DIR
 const [cmd, hostFlag, host, route, ...args] = process.argv.slice(2)
+if (cmd === 'pr' && host === '7' && route === '--repo' && args[0] === 'github.com/example/ice') {
+  if (hostFlag === 'checks' && args.includes('--required')) {
+    console.log(JSON.stringify([{name:'tests',bucket:fs.existsSync(dir+'/green') ? 'pass' : 'fail'}]))
+  } else if (hostFlag === 'ready') fs.writeFileSync(dir+'/ready','yes',{flag:'wx'})
+  else process.exit(4)
+  process.exit(0)
+}
 if (cmd !== 'api' || hostFlag !== '--hostname' || host !== 'github.com') process.exit(2)
 if (route === 'repos/example/ice') console.log(JSON.stringify({id:1}))
 else if (route === 'repos/bot/ice-fork') console.log(JSON.stringify({id:2,full_name:'bot/ice-fork',fork:true,source:{id:1}}))
-else if (route.startsWith('repos/example/ice/pulls?state=all&head=')) {
+else if (route === 'repos/example/ice/pulls/7') {
+  const pr = JSON.parse(fs.readFileSync(dir+'/view', 'utf8'))
+  pr.draft = !fs.existsSync(dir+'/ready')
+  if (fs.existsSync(dir+'/moved')) pr.head.sha = 'another commit'
+  console.log(JSON.stringify(pr))
+} else if (route.startsWith('repos/example/ice/pulls?state=all&head=')) {
   console.log(fs.existsSync(dir+'/pr') ? fs.readFileSync(dir+'/pr','utf8') : '[]')
 } else if (route === 'repos/example/ice/pulls' && args.includes('POST') && args.includes('draft=true')) {
   fs.appendFileSync(dir+'/creates', JSON.stringify(args)+'\\n')
@@ -943,7 +955,7 @@ else if (route.startsWith('repos/example/ice/pulls?state=all&head=')) {
     });
     const dry = await cli("delivery", args);
     const { plan, approval } = await cli("delivery", draft);
-    expect(plan.target).toEqual({ repo: "example/ice", branch: "main", push_to: fork ? "bot/ice-fork" : "example/ice", summary: "Update the examples." });
+    expect(plan.target).toEqual({ repo: "example/ice", branch: "main", push_to: fork ? "bot/ice-fork" : "example/ice", summary: "Update the examples.", ready_after_ci: !fork });
     await expect(cli("delivery", [...draft, "--approve", dry.approval])).rejects.toThrow("Approval does not match");
     const result = await cli("delivery", [...draft, "--approve", approval]);
     const publish = (digest = approval) => cli("publish", [result.handoff, "--approve", digest]);
@@ -975,14 +987,24 @@ else if (route.startsWith('repos/example/ice/pulls?state=all&head=')) {
     expect(await git("-C", remote, "rev-parse", ref)).toBe(plan.base);
     await git("-C", remote, "update-ref", ref, result.reviewed_commit);
     const pr = {
-      state: "open", html_url: "draft-url", head: { repo: { id: fork ? 2 : 1 }, ref: "frosty/" + approval, sha: result.reviewed_commit },
+      number: 7, state: "open", draft: true, html_url: "draft-url", head: { repo: { id: fork ? 2 : 1 }, ref: "frosty/" + approval, sha: result.reviewed_commit },
       base: { repo: { id: 1 }, ref: "main", sha: advanced },
     };
     await writeFile(path.join(bin, "view"), JSON.stringify(pr));
     await writeFile(path.join(bin, "retry"), "");
-    expect(await publish()).toMatchObject({ url: "draft-url", candidate: result.reviewed_commit });
-    await writeFile(path.join(bin, "pr"), JSON.stringify([pr]));
-    expect(await publish()).toMatchObject({ url: "draft-url" });
+    if (!fork) {
+      await expect(publish()).rejects.toThrow("CI did not pass: tests");
+      await writeFile(path.join(bin, "pr"), JSON.stringify([pr]));
+      await writeFile(path.join(bin, "green"), "");
+      await writeFile(path.join(bin, "moved"), "");
+      await expect(publish()).rejects.toThrow("PR changed or closed");
+      expect(await readdir(bin)).not.toContain("ready");
+      await rm(path.join(bin, "moved"));
+    }
+    expect(await publish()).toMatchObject({ url: "draft-url", candidate: result.reviewed_commit, draft: fork, base_advanced: true });
+    expect((await readdir(bin)).includes("ready")).toBe(!fork);
+    await writeFile(path.join(bin, "pr"), JSON.stringify([{ ...pr, draft: fork }]));
+    expect(await publish()).toMatchObject({ url: "draft-url", draft: fork });
     await writeFile(path.join(bin, "pr"), JSON.stringify([{ ...pr, state: "closed" }]));
     await expect(publish()).rejects.toThrow("PR changed or closed");
     const requests = (await readFile(path.join(bin, "creates"), "utf8")).trim().split("\n");
@@ -997,3 +1019,41 @@ else if (route.startsWith('repos/example/ice/pulls?state=all&head=')) {
     await rm(bin, { recursive: true, force: true });
   }
 }, 30_000);
+
+it("waits for checks to register, falls back to all reported checks and honors required checks", async () => {
+  const { readyAfterCi } = await import("../examples/frosty/ci.mjs");
+  for (const hasRequired of [false, true]) {
+    let draft = true, polls = 0, pauses = 0;
+    const reload = async () => ({ draft, html_url: "trial" });
+    const gh = async (action: string, ...args: string[]) => {
+      if (action === "ready") {
+        expect(polls).toBe(3);
+        draft = false;
+        return "";
+      }
+      expect(action).toBe("checks");
+      if (args.includes("--required") && !hasRequired) {
+        throw Object.assign(new Error("none required"), { stderr: "no required checks reported on the branch" });
+      }
+      if (pauses === 0 && !args.includes("--required") && hasRequired) return "[]";
+      expect(args.includes("--required")).toBe(hasRequired);
+      polls++;
+      if (polls === 1) return "[]";
+      return JSON.stringify([{ name: "tests", bucket: polls === 2 ? "pending" : "pass" }]);
+    };
+    const pause = async () => { pauses++; };
+    expect(await readyAfterCi({ pr: await reload(), gh, reload, pause })).toMatchObject({ draft: false });
+    expect(pauses).toBe(2);
+  }
+});
+
+it("leaves a draft alone if no checks run or GitHub cannot report them", async () => {
+  const { readyAfterCi } = await import("../examples/frosty/ci.mjs");
+  const pr = { draft: true, html_url: "trial" };
+  const opts = { pr, reload: async () => pr, pause: async () => {} };
+  const gh = vi.fn(async () => JSON.stringify([{ name: "tests", bucket: "skipping" }]));
+  await expect(readyAfterCi({ ...opts, gh })).rejects.toThrow("No active checks");
+  expect(gh).not.toHaveBeenCalledWith("ready");
+  gh.mockRejectedValueOnce(new Error("GitHub unavailable"));
+  await expect(readyAfterCi({ ...opts, gh })).rejects.toThrow("GitHub unavailable");
+});
