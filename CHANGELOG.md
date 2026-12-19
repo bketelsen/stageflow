@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `read_table` accepts `limit: 0` on a named table for columns only. **Breaking for early `TableStore` implementations** that require a positive limit. `defineTableStoreConformance` now checks that this read returns empty rows and no cursor.
 
 ### Changed
+- The console's agent conversation page renders replies as markdown (lists, tables, code, links) instead of raw text. Images in a reply appear as links and are not loaded automatically.
 - [Scheduled reports](docs/agents.md#schedules) recover after a Host interruption and retry a failed refresh twice, two minutes apart. A saved binding result can satisfy a missed refresh. Scheduled chats still advance before dispatch.
 - **Breaking for custom agent stores.** `AgentStorePort.appendRevision` must clear the saved due time when `schedule.refresh_artifact` changes, including a switch to or from chat. `updateDefinitionState` must also clear it on archive. The method signatures are unchanged. `defineAgentStoreConformance` checks this behavior.
 
