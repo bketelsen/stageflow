@@ -237,6 +237,10 @@ node examples/frosty/publish.mjs "$UPDATE_HANDOFF" --approve "$UPDATE_APPROVAL"
 
 The publisher checks the original delivery, replay and any corrections against the Host’s run history. It updates only the existing open PR’s branch, including when that branch lives on a fork. This rewrites branch history using `--force-with-lease` on the exact previous commit. If someone else has pushed, inspect their change before deciding how to proceed. Repository rules must permit this update.
 
+An existing approval pauses the push. If you intend to replace that reviewed commit, rerun the publisher with `--allow-approved-head OLD_SHA` using the full SHA it reported. This decision applies only to that head. Frosty leaves reviews intact. An approval can arrive between the check and the push. Configure GitHub to dismiss stale approvals or require approval of the latest push when you need that guarantee at merge time.
+
+After the push, Frosty posts a PR comment with the previous and new heads, the new base, and whether the replay required corrections. The publisher needs permission to read reviews and read and write PR comments. If interrupted, repeat the same command. It looks for the update’s comment before posting and checks the new head before following CI.
+
 The publisher leaves the title and description alone. The description records the opening commit. Check the current head and any outstanding review requirements after an update. With automatic readiness enabled, the publisher follows CI on the updated head even on an already-ready PR. A failed check leaves that head in place and reports the failure. Repeat the publisher command to resume without pushing again. A draft-only plan keeps its manual readiness policy. Humans merge.
 
 If the base moves again, use the latest successfully published handoff and its approval for the next preview and replay. Each update carries forward the remaining corrections and the original branch name. Keep the Host run history for the whole chain.

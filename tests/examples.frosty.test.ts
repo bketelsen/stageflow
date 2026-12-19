@@ -959,6 +959,18 @@ if (route === 'repos/example/ice') console.log(JSON.stringify({id:1}))
 else if (route === 'repos/bot/ice-fork') console.log(JSON.stringify({id:2,full_name:'bot/ice-fork',fork:true,source:{id:1}}))
 else if (route === 'repos/example/ice/branches/main') console.log('{}')
 else if (route === 'repos/example/ice/rules/branches/main') console.log('[]')
+else if (route === 'repos/example/ice/pulls/7/reviews?per_page=100' && args.includes('--paginate')) {
+  const user = {id:17}
+  const approved = fs.existsSync(dir+'/approved')
+  console.log(JSON.stringify([[{user,state:'COMMENTED'}],[{user,state:'APPROVED'},{user,state:approved?'COMMENTED':'CHANGES_REQUESTED'}]]))
+} else if (route === 'repos/example/ice/issues/7/comments?per_page=100' && args.includes('--paginate')) {
+  console.log(JSON.stringify([[],fs.existsSync(dir+'/comments') ? JSON.parse(fs.readFileSync(dir+'/comments','utf8')) : []]))
+} else if (route === 'repos/example/ice/issues/7/comments' && args.includes('POST')) {
+  const comments = fs.existsSync(dir+'/comments') ? JSON.parse(fs.readFileSync(dir+'/comments','utf8')) : []
+  comments.push({body:args.find(arg=>arg.startsWith('body=')).slice(5)})
+  fs.writeFileSync(dir+'/comments',JSON.stringify(comments))
+  console.log('{}')
+}
 else if (route === 'repos/example/ice/pulls/7') {
   const pr = JSON.parse(fs.readFileSync(dir+'/view', 'utf8'))
   pr.draft = !fs.existsSync(dir+'/ready')
@@ -1096,7 +1108,8 @@ else if (route === 'repos/example/ice/pulls/7') {
     }
     await git("-C", upstream, "update-ref", "refs/heads/main", advanced);
     await writeFile(path.join(bin, "update"), "");
-    const update = () => cli("publish", [reviewed.handoff, "--approve", proposal.approval]);
+    const update = (allowed?: string) => cli("publish", [reviewed.handoff, "--approve", proposal.approval,
+      ...(allowed ? ["--allow-approved-head", allowed] : [])]);
     const receipt = path.join(reviewed.handoff, "delivery.json");
     const handoff = JSON.parse(await readFile(receipt, "utf8"));
     await writeFile(receipt, JSON.stringify({ ...handoff, replay_review: packet.runs[0].review }));
@@ -1120,14 +1133,26 @@ else if (route === 'repos/example/ice/pulls/7') {
     await git("-C", remote, "update-ref", ref, result.reviewed_commit);
     await writeFile(path.join(bin, "lag"), "");
     if (!fork) {
+      await writeFile(path.join(bin, "approved"), "");
+      await expect(update()).rejects.toThrow("--allow-approved-head " + result.reviewed_commit);
+      await expect(update(advanced)).rejects.toThrow("Existing approval");
+      expect(await git("-C", remote, "rev-parse", ref)).toBe(result.reviewed_commit);
+      expect(await readdir(bin)).not.toContain("comments");
       await rm(path.join(bin, "green"));
-      await expect(update()).rejects.toThrow("CI did not pass");
+      await expect(update(result.reviewed_commit)).rejects.toThrow("CI did not pass");
       expect(await git("-C", remote, "rev-parse", ref)).toBe(reviewed.reviewed_commit);
       await writeFile(path.join(bin, "green"), "");
     }
     const updated = await update();
     expect(updated).toMatchObject({ candidate: reviewed.reviewed_commit, draft: fork, url: "draft-url" });
     expect(await update()).toEqual(updated);
+    const comments = async () => JSON.parse(await readFile(path.join(bin, "comments"), "utf8"));
+    const notes = await comments();
+    expect(notes).toHaveLength(1);
+    for (const text of [advanced, result.reviewed_commit, reviewed.reviewed_commit, fork ? "Mechanical replay" : "1 correction attempt"]) {
+      expect(notes[0].body).toContain(text);
+    }
+    if (!fork) await rm(path.join(bin, "approved"));
     expect(await git("-C", remote, "rev-parse", ref)).toBe(reviewed.reviewed_commit);
     expect(await git("-C", upstream, "rev-parse", "main")).toBe(advanced);
     if (!fork) await rm(path.join(bin, "move-base"));
@@ -1145,6 +1170,7 @@ else if (route === 'repos/example/ice/pulls/7') {
     const reviewed2 = await cli("replay", [...again, "--approve", proposal2.approval]);
     await cli("publish", [reviewed2.handoff, "--approve", proposal2.approval]);
     expect(await git("-C", remote, "rev-parse", ref)).toBe(next.replayed_commit);
+    expect(await comments()).toHaveLength(2);
     expect(await git("-C", upstream, "rev-parse", "main")).toBe(newest);
     await expect(update()).rejects.toThrow("Another commit");
     expect((await readFile(path.join(bin, "creates"), "utf8")).trim().split("\n")).toHaveLength(2);
