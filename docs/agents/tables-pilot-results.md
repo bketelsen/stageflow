@@ -208,3 +208,9 @@ For a separate live recovery drill we allowed generated build output in the spec
 This is an operator-run preview and dry run. The digest binds the content supplied to the helper. It is not a signed approval. The test VM had no GitHub credentials. We did not attempt independent review, publication or delivery into a live repository.
 
 We also tried a test-only delivery. Qwen reproduced the failure, corrected a stale expectation about whitespace and added an assertion covering punctuation. The Host accepted the first attempt. Only the test file changed. Repeating the approved launch returned the same run. In the offline test an unchanged checkout with a passing command prompted a correction, and the agent could complete the work by fixing only a test.
+
+### Independent review of test changes
+
+In the disposable VM we gave the [review stage](../../examples/frosty/README.md#add-independent-review) two hand-written candidates for the same test-only specification. Both passed `node --test`. One corrected the expected lowercase string and checked punctuation and spaces. The other checked only that both results were strings. Qwen approved the first and requested changes on the second, explaining which behavior was no longer covered. We repeated the trial in reverse order under neutral checkout names and got the same verdicts.
+
+Only the reviewer used a live model in this comparison. The offline Host tests scripted both roles with distinct provider IDs. They covered a failed check, a reviewer-requested change, a rebuttal with no extra edit, exhaustion of the shared four attempts, a reviewer edit and a request for a scope decision. Repeating a completed approval reused the runs. A live end-to-end trial with two independent providers and a publishing step are still ahead.
