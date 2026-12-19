@@ -7,6 +7,7 @@ import { isMain } from "./isMain.mjs";
 const columns = {
   repo: "string", snapshot: "string", observed_at: "string", kind: "string", url: "string",
   ref: "string", state: "string", updated_at: "string", branch: "string", sha: "string",
+  mentions: "string", topics: "string",
   issues: "number", pull_requests: "number", runs: "number", failed_workflows: "number", more_open: "boolean", more_runs: "boolean",
 };
 
@@ -29,7 +30,21 @@ function failedWorkflows(runs) {
   return [...latest.values()].filter((run) => run.conclusion === "failure").length;
 }
 
-async function snapshot(repo, previous) {
+// Emit only local vocabulary in a fixed order. A match is a lead, not proof of a dependency.
+const topics = [
+  "accessibility", "build", "ci", "dependencies", "docs", "high contrast", "installer",
+  "packaging", "release", "shell", "snapshots", "test", "tests", "theme", "upgrade",
+];
+function hints(title, repo, inventory) {
+  const text = " " + (title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ";
+  const matches = term => text.includes(" " + term.replace(/[._-]+/g, " ") + " ");
+  return {
+    mentions: inventory.filter(name => name !== repo && matches(name.slice("frostyard/".length))).slice(0, 5).join(", "),
+    topics: topics.filter(matches).join(", "),
+  };
+}
+
+async function snapshot(repo, previous, inventory) {
   const { data } = await page(repo);
   if (data.private !== false || data.full_name.toLowerCase() !== repo) throw new Error("Expected a public Frostyard repository.");
   const branch = data.default_branch;
@@ -48,6 +63,7 @@ async function snapshot(repo, previous) {
   const details = [
     ...open.data.map((item) => row(item, {
       kind: item.pull_request ? "pull_request" : "issue", ref: repo + "#" + item.number, state: item.state,
+      ...hints(item.title, repo, inventory),
     })),
     ...runs.data.workflow_runs.map((run) => row(run, {
       kind: "run", ref: repo + "/actions/runs/" + run.id, state: run.conclusion ?? run.status, sha: run.head_sha, branch,
@@ -55,7 +71,7 @@ async function snapshot(repo, previous) {
   ];
   // Tables patch rows. Reuse bounded slots and clear fields when a slot changes kind or leaves the page.
   const rows = [{ key: repo, set: summary }];
-  const empty = { repo, kind: "stale", state: "stale", snapshot: "", observed_at: "", updated_at: "", url: "", ref: "", sha: "", branch: "" };
+  const empty = { repo, kind: "stale", state: "stale", snapshot: "", observed_at: "", updated_at: "", url: "", ref: "", sha: "", branch: "", mentions: "", topics: "" };
   const oldCount = previous ? previous.issues + previous.pull_requests + previous.runs : 0;
   const count = Math.max(details.length, Math.min(110, oldCount));
   for (let i = 0; i < count; i++) {
@@ -115,8 +131,10 @@ export async function collect(project, names, base, token, due = false) {
     }
     const previous = await read("github", { kind: "repository" });
     const repositories = new Set(names.map((name) => "frostyard/" + name.toLowerCase()));
+    let inventory;
     async function refresh(key) {
-      const rows = await snapshot(key, previous.get(key));
+      inventory ??= [...(await read("repositories")).keys()].filter(name => /^frostyard\/[a-z0-9_.-]{1,100}$/.test(name));
+      const rows = await snapshot(key, previous.get(key), inventory);
       await call("write_table", { table: "github", columns, rows });
       const { repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs } = rows[0].set;
       console.log(JSON.stringify({ repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs }));

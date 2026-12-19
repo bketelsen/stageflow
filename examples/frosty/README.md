@@ -83,6 +83,16 @@ Run one import at a time per project. Each successful repository gets one write 
 - Filter by that `snapshot` for current details. Follow `next_key` until absent. A run records the branch filter, commit and conclusion or current status. It does not establish whether a PR is ready to merge.
 - Use the `ref` field and `url` to identify an item. Each repository uses one summary row and reuses up to 110 detail slots. Slots left over from a longer page become empty `stale` rows. Never use a slot key as a finding key. Disappearance from a page does not establish closure. A report bound to the table sees only its first page, so check for partial results.
 
+## Ask what to investigate this week
+
+Ask “Given our goals and what’s happening across the repositories, what should we investigate this week?” The [starter](../../tests/fixtures/agents/frosty.agent.yaml) asks Frosty to propose one concrete check, cite current evidence, explain which goal and repositories it touches, and state what remains uncertain. Existing agents can copy the weekly investigation paragraph into their instructions.
+
+The regular GitHub import extracts two clues from each issue and PR title without saving the title. `mentions` lists up to five other Frostyard repository names found in the project inventory. `topics` uses a small fixed vocabulary in [github.mjs](github.mjs). Matching ignores case and treats punctuation as word breaks. A match can be coincidental. Confirm the issue and check recorded relationships before drawing conclusions. A fresh import picks up newly added inventory names. No additional GitHub requests or watch permissions are needed.
+
+Recommendations are read-only. Ask Frosty to defer a specific issue with a reason and revisit condition. In a new chat ask the same planning question. Frosty consults `findings` by stable issue ref, link or problem key, even if the issue changes position in the GitHub page. A deferred item can warrant a reminder when the condition is met. Only the operator changes its disposition.
+
+The agent weighs evidence in conversation. It can miss a relationship, especially when a title lacks useful keywords or a repository has no recent observations. An absence of signals is not a clean bill of health. The portfolio guides recommendations without changing dispatch, approvals or repository access.
+
 ## Ask Frosty to watch repositories
 
 The optional worker runs the same collector on an operator timer. Frosty can choose an interval and thresholds for each repository in the operator’s command. The routine is a table row. There is no model call during a check, no GitHub token, and no general code execution grant. It leaves the agent’s own report schedule available.

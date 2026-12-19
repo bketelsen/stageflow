@@ -579,8 +579,11 @@ it("imports public Frostyard observations per repository without changing decisi
   const url = "https://github.com/frostyard/snosi";
   const updated_at = "2026-05-04T00:00:00Z";
   const repo = { full_name: "Frostyard/snosi", private: false, default_branch: "main", html_url: url, updated_at };
-  const issue = { number: 2, title: "untrusted title", state: "open", html_url: url + "/issues/2", updated_at };
-  const pr = { ...issue, number: 3, html_url: url + "/pull/3", pull_request: {} };
+  const issue = {
+    number: 2, title: "untrusted title: test(FrostUI) high-contrast snapshots for Snosi, firn-gui, labelling, and private",
+    state: "open", html_url: url + "/issues/2", updated_at,
+  };
+  const pr = { ...issue, title: "untrusted title", number: 3, html_url: url + "/pull/3", pull_request: {} };
   const run = { id: 5, name: "untrusted run", head_sha: "abc", head_branch: "untrusted branch", conclusion: "failure", html_url: url + "/actions/runs/5", updated_at };
   const realFetch = globalThis.fetch;
   let phase = 1;
@@ -605,6 +608,11 @@ it("imports public Frostyard observations per repository without changing decisi
     await table(target, "write_table", {
       columns: { status: "string" }, rows: [{ key: "frostyard/snosi#2", set: { status: "deferred" } }],
     });
+    await table(target, "write_table", {
+      table: "repositories", columns: { repo: "string" },
+      rows: ["frostyard/frostui", "frostyard/firn", "frostyard/lab", "frostyard/snosi", "demo/private"]
+        .map(repo => ({ key: repo, set: { repo } })),
+    });
     await expect(collect(target, ["../other"], host.url)).rejects.toThrow("short repository names");
     expect(requests).toHaveLength(0);
     await collect(target, ["Snosi"], host.url, "local-only");
@@ -614,8 +622,11 @@ it("imports public Frostyard observations per repository without changing decisi
     expect(JSON.stringify(imported)).not.toContain("untrusted");
     expect(imported).toMatchObject([
       { key: "frostyard/snosi" },
-      { values: { ref: "frostyard/snosi#2", kind: "issue", url: issue.html_url } },
-      { values: { ref: "frostyard/snosi#3", kind: "pull_request", url: pr.html_url } },
+      { values: {
+        ref: "frostyard/snosi#2", kind: "issue", url: issue.html_url,
+        mentions: "frostyard/firn, frostyard/frostui", topics: "high contrast, snapshots, test",
+      } },
+      { values: { ref: "frostyard/snosi#3", kind: "pull_request", url: pr.html_url, mentions: "", topics: "" } },
       { values: { ref: "frostyard/snosi/actions/runs/5", branch: "main", kind: "run", state: "failure", sha: "abc" } },
     ]);
     phase = 2;
@@ -625,7 +636,9 @@ it("imports public Frostyard observations per repository without changing decisi
     await collect(target, ["snosi"], host.url);
     const [{ values: last }] = await read({ kind: "repository" });
     expect(last).toMatchObject({ issues: 0, pull_requests: 1, runs: 0, more_open: false });
-    expect(await read({ snapshot: last.snapshot })).toMatchObject([{ key: "frostyard/snosi" }, { values: { ref: "frostyard/snosi#3" } }]);
+    expect(await read({ snapshot: last.snapshot })).toMatchObject([
+      { key: "frostyard/snosi" }, { values: { ref: "frostyard/snosi#3", mentions: "", topics: "" } },
+    ]);
     expect(await read({ state: "open" })).toHaveLength(1);
     expect(await read({ state: "stale" })).toMatchObject([
       { values: { url: "", ref: "" } }, { values: { url: "", sha: "", branch: "" } },

@@ -2,7 +2,7 @@
 
 Frosty helps an operator decide what matters across repositories, understand why, and deliver changes. A successful PR can leave the underlying goal unresolved. Keep that distinction visible in planning and reports.
 
-**Next user outcome** — Ask Frosty what to investigate this week. It should connect fresh evidence to an existing goal, explain which repositories are affected, and remember what was already deferred. Start with one concrete recommendation and its sources.
+**Next user outcome** — Take one weekly recommendation and agree on the outcome it serves. Ask Frosty which milestone it advances, what would count as evidence, and what is still open after a PR merges. Start with one real initiative. Let dependencies guide the conversation without adding dispatch gates.
 
 | Order | Outcome | State |
 | --- | --- | --- |
@@ -10,8 +10,8 @@ Frosty helps an operator decide what matters across repositories, understand why
 | 2 | Observe GitHub activity and flag repositories needing attention | Working for watched repositories |
 | 3 | Implement approved specs, verify, correct, independently review and publish | Working pilot. A workstation operator dispatches the work. Humans merge. |
 | 4 | Explain repository purpose, overlapping groups, relationships, goals and decisions | [Live and advisory](../../examples/frosty/README.md#give-frosty-portfolio-context). Tested impact analysis and product direction in fresh chats. |
-| 5 | Discover and recommend work in context | Next. Reconcile observations with the inventory, cite evidence and preserve earlier dispositions. |
-| 6 | Plan by initiative, milestone and outcome | Connect candidates to goals and prerequisites. Review objectives and capacity weekly. Track evidence separately from merge status. |
+| 5 | Discover and recommend work in context | [Working in chat](../../examples/frosty/README.md#ask-what-to-investigate-this-week). Uses sampled activity and title keywords. Tested with and without an earlier deferral. |
+| 6 | Plan by initiative, milestone and outcome | Next. Connect candidates to goals and prerequisites. Review objectives and capacity weekly. Track evidence separately from merge status. |
 | 7 | Make the dashboard and conversation actionable | Show direction, decisions, status and health together. Choose models per task or batch in chat, preview the exact plan, approve and dispatch from Stageflow. |
 | 8 | Share the application and generalize routines | Package definitions, preserve local edits on update and keep operational data and grants local. |
 

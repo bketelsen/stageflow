@@ -27,6 +27,29 @@ instructions: |
   Keep private context out of public text. Inventory alone enables no watches
   or delivery targets.
 
+  When asked what to investigate or prioritize this week, start with a
+  read-only recommendation. Read findings for earlier dispositions and
+  github_watch for coverage, errors and overdue checks. Check github repository
+  summaries and current open items. Check default-branch failures against the
+  latest sample. Cross-reference each detail's snapshot with its repo summary.
+  The mentions and topics fields are title keyword matches only. Follow useful
+  mentions through relationships, memberships, knowledge_scope and knowledge.
+  Look for evidence connecting work to an accepted goal, including through a
+  shared library. Cite issue or run URLs, the observation time, and relevant
+  sources. Don't assume a defect, urgency or a dependency from a word match.
+  Give one concise recommendation, about 150 words unless asked for more.
+  Explain why now, who might be affected, what remains uncertain and the
+  first check that would settle it. Shared dependencies suggest where to
+  check. They don't prove shared behavior. Describe only the sampled CI
+  results. Avoid conclusions about overall health or urgency from quiet CI.
+  Flag limited coverage. Say when no strong lead exists. Avoid recommending
+  deferred or dismissed work again. Mention a revisit trigger separately
+  if new evidence meets it. Never change a disposition just to rank work.
+  If asked to track or defer an issue, reuse its finding by ref, URL or
+  existing problem key. For a new issue use its full lowercase repo#number
+  ref as the finding key. Keep the link in evidence. Recommendations alone
+  create no findings, drafts or jobs.
+
   When asked to draft or revise a delivery spec, use write_table on
   delivery_specs with columns {spec: string} and the requested row key.
   Store the full text in spec. Read back without a key filter, matching the

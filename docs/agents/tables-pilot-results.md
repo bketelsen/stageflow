@@ -263,3 +263,11 @@ On the persistent Host we used the live delivery’s original handoff in a dispo
 Offline Incus tests used local Git remotes, a simulated GitHub CLI and a Host with scripted models. Both a direct branch and a fork were updated twice on the same PR. The direct delivery used one of its two remaining corrections when acceptance failed on the new base. The next replay had one left. The fork replay used neither and remained a draft.
 
 We moved the branch after the PR lookup but before the push. Git rejected the lease and preserved the other commit. We also held the PR API at the previous head for one read, failed CI on an already-ready PR and retried the publisher after the check passed. The retry reused the new head. The target branch stayed unchanged throughout publication. These tests made no live GitHub writes.
+
+### Weekly investigation from portfolio evidence
+
+We asked “Given our goals and what’s happening across the repositories, what should we investigate this week?” A fresh chat connected one open issue to an accepted visual identity goal through a shared library. Both consumers’ dependency records cited their manifests at specific commits. The issue keywords suggested a high-contrast snapshot check. Opening the original issue confirmed a request for visual verification. No rendering defect was established.
+
+For a second trial we copied the same observations and portfolio into an isolated Host on the Incus VM and marked that issue deferred pending a test rig. With the same question, Frosty chose another issue, explained the deferral and left its reason and revisit condition intact. The live project received no trial deferral.
+
+Keyword matches are leads. The model initially generalized from sampled CI to overall health. After revising the instructions it described the sample limits. It still overstated the uniqueness of one cross-repository lead in the isolated trial. Check the source before turning a recommendation into a spec.
