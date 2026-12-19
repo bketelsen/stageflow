@@ -885,3 +885,95 @@ it("repairs a missing input in clean acceptance before handing the commit to rev
     await repo.cleanup();
   }
 }, 30_000);
+
+it("publishes only the Host-reviewed commit to the approved base and resumes after a dropped draft request", async () => {
+  const backend = scriptedFakeAgent([{}, { verdict: "changes_requested" }, {}, { verdict: "approve" }].map(payload => ({
+    type: "emit" as const, envelope: { status: "success", payload, summary: "Check punctuation.", artifacts: [] },
+  })));
+  const open = backend.openStage.bind(backend);
+  backend.openStage = input => {
+    if (input.stage.id === "implement") {
+      writeFileSync(path.join(input.roots.cwd, "README"), input.task.input?.feedback ? "fixed!\n" : "fixed\n");
+    }
+    return open(input);
+  };
+  const { host, target, table, close } = await setup(backend);
+  const repo = await initTempGitRepo();
+  const bin = await mkdtemp(path.join(tmpdir(), "sf-publisher-"));
+  const remote = path.join(bin, "repo.git");
+  const env = {
+    ...process.env, STAGEFLOW_URL: host.url, PATH: bin + path.delimiter + process.env.PATH,
+    GIT_ALLOW_PROTOCOL: "file", GIT_CONFIG_GLOBAL: path.join(bin, "config"), FAKE_GH_DIR: bin,
+  };
+  const git = async (...args: string[]) => (await promisify(execFile)("git", args, { env, cwd: repo.root })).stdout.trim();
+  const cli = async (name: string, args: string[]) => JSON.parse((await promisify(execFile)(process.execPath,
+    ["examples/frosty/" + name + ".mjs", ...args], { env })).stdout);
+  const args = [target, repo.root, "fix", "--model", "local/test", "--check", "grep -q fixed README", "--review-model", "other/test"];
+  const draft = [...args, "--publish-to", "example/ice", "--base-branch", "main"];
+  try {
+    await git("config", "--global", "url." + remote + ".insteadOf", "git@github.com:example/ice.git");
+    await git("init", "--bare", "--quiet", remote);
+    await git("push", remote, "HEAD:refs/heads/main");
+    await writeFile(path.join(bin, "gh"), `#!/usr/bin/env node
+const fs = require('node:fs'), dir = process.env.FAKE_GH_DIR
+const [cmd, action, ...args] = process.argv.slice(2)
+if (cmd !== 'pr' || args.at(-1) !== 'example/ice') process.exit(2)
+if (action === 'list') console.log(fs.existsSync(dir+'/pr') ? fs.readFileSync(dir+'/pr','utf8') : '[]')
+else if (action === 'view') console.log(fs.readFileSync(dir+'/view', 'utf8'))
+else if (action === 'create' && args.includes('--draft')) {
+  fs.appendFileSync(dir+'/creates', JSON.stringify(args)+'\\n')
+  if (!fs.existsSync(dir+'/retry')) process.exit(1)
+  console.log('draft-url')
+} else process.exit(3)
+`, { mode: 0o755 });
+    await table(target, "write_table", {
+      table: "delivery_specs", columns: { spec: "string" }, rows: [{ key: "fix", set: { spec: "Fix README." } }],
+    });
+    const dry = await cli("delivery", args);
+    const { plan, approval } = await cli("delivery", draft);
+    expect(plan.target).toEqual({ repo: "example/ice", branch: "main" });
+    await expect(cli("delivery", [...draft, "--approve", dry.approval])).rejects.toThrow("Approval does not match");
+    const result = await cli("delivery", [...draft, "--approve", approval]);
+    const publish = (digest = approval) => cli("publish", [result.handoff, "--approve", digest]);
+    const ref = "refs/heads/frosty/" + approval;
+    const file = path.join(result.handoff, "delivery.json");
+    const packet = JSON.parse(await readFile(file, "utf8"));
+    await expect(publish(dry.approval)).rejects.toThrow("approved draft PR plan");
+    await writeFile(file, JSON.stringify({ ...packet, runs: packet.runs.slice(0, 1) }));
+    await expect(publish()).rejects.toThrow("No approved candidate");
+    await writeFile(file, JSON.stringify(packet));
+    const bundle = path.join(result.handoff, "candidate.bundle");
+    const original = await readFile(bundle);
+    await git("-C", path.join(result.directory, "review-1"), "bundle", "create", bundle, "HEAD", "^" + plan.base);
+    await expect(publish()).rejects.toThrow("reviewed commit");
+    await writeFile(bundle, original);
+    await git("commit", "--allow-empty", "-m", "base moved");
+    await git("push", remote, "HEAD:refs/heads/main");
+    await expect(publish()).rejects.toThrow("Remote base moved");
+    expect(await git("ls-remote", remote, ref)).toBe("");
+    await git("-C", remote, "update-ref", "refs/heads/main", plan.base);
+    await expect(publish()).rejects.toThrow("gh pr create");
+    expect(await git("-C", remote, "rev-parse", ref)).toBe(result.reviewed_commit);
+    await git("-C", remote, "update-ref", ref, plan.base);
+    await expect(publish()).rejects.toThrow("another commit");
+    expect(await git("-C", remote, "rev-parse", ref)).toBe(plan.base);
+    await git("-C", remote, "update-ref", ref, result.reviewed_commit);
+    const pr = {
+      state: "OPEN", url: "draft-url", headRefName: "frosty/" + approval, headRefOid: result.reviewed_commit,
+      baseRefName: "main", baseRefOid: plan.base, isCrossRepository: false,
+    };
+    await writeFile(path.join(bin, "view"), JSON.stringify(pr));
+    await writeFile(path.join(bin, "retry"), "");
+    expect(await publish()).toMatchObject({ url: "draft-url", candidate: result.reviewed_commit });
+    await writeFile(path.join(bin, "pr"), JSON.stringify([pr]));
+    expect(await publish()).toMatchObject({ url: "draft-url" });
+    await writeFile(path.join(bin, "pr"), JSON.stringify([{ ...pr, state: "CLOSED" }]));
+    await expect(publish()).rejects.toThrow("PR changed or closed");
+    expect((await readFile(path.join(bin, "creates"), "utf8")).trim().split("\n")).toHaveLength(2);
+    expect(await git("-C", remote, "rev-parse", "main")).toBe(plan.base);
+  } finally {
+    await close();
+    await repo.cleanup();
+    await rm(bin, { recursive: true, force: true });
+  }
+}, 30_000);

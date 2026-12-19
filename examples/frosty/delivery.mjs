@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 
@@ -10,7 +11,7 @@ async function git(cwd, ...args) {
   return (await execute("git", args, { cwd })).stdout.trim();
 }
 
-function digest(value) {
+export function digest(value) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
@@ -63,7 +64,7 @@ git diff --exit-code HEAD
 test "$(git rev-parse HEAD)" = "$candidate"`;
 }
 
-function reviewedPipelines(model, reviewer, check, base) {
+export function reviewedPipelines(model, reviewer, check, base) {
   if (provider(model) === provider(reviewer)) throw new Error("Choose a different provider name for review. This compares names only, so check aliases and proxies.");
   const implement = pipeline(model, check);
   const stage = implement.stages[0];
@@ -159,10 +160,14 @@ async function finish(call, runId, stageId) {
     result = await call("wait_run", { runId, until: "terminal", timeout_ms: 30_000 });
   } while (result.reason === "timeout");
   const { attempts } = await call("get_stage", { runId, stageId, view: "verification" });
+  return stageResult(result.run, attempts, stageId);
+}
+
+export function stageResult(run, attempts, stageId) {
   const latest = attempts.at(-1);
-  const envelope = result.run.stages.find(s => s.stage_id === stageId)?.envelope;
-  if (result.run.status !== "succeeded" || latest?.verification_outcome !== "passed" || envelope?.status !== "success") {
-    throw new Error(`${stageId} run ${runId} did not pass. Inspect Pipeline runs for details.`);
+  const envelope = run.stages.find(s => s.stage_id === stageId)?.envelope;
+  if (run.status !== "succeeded" || latest?.verification_outcome !== "passed" || envelope?.status !== "success") {
+    throw new Error(`${stageId} run ${run.run_id} did not pass. Inspect Pipeline runs for details.`);
   }
   function evidence(id) {
     const check = latest.checks.find(c => c.check_id === id && c.status === "passed");
@@ -216,16 +221,25 @@ async function main() {
     allowPositionals: true,
     options: {
       model: { type: "string" }, check: { type: "string" }, approve: { type: "string" },
-      "review-model": { type: "string" },
+      "review-model": { type: "string" }, "publish-to": { type: "string" }, "base-branch": { type: "string" },
     },
   });
   const [project, source, key] = positionals;
   if (positionals.length !== 3 || !key || !values.model?.trim() || !values.check?.trim()) {
-    throw new Error("Use delivery.mjs PROJECT SOURCE KEY --model MODEL --check COMMAND [--review-model MODEL] [--approve SHA256]");
+    throw new Error("Use delivery.mjs PROJECT SOURCE KEY --model MODEL --check COMMAND [--review-model MODEL [--publish-to OWNER/REPO --base-branch BRANCH]] [--approve SHA256]");
   }
   const project_root = await realpath(project);
   const repository = await realpath(await git(source, "rev-parse", "--show-toplevel"));
   const reviewer = values["review-model"];
+  let target;
+  if (values["publish-to"] !== undefined || values["base-branch"] !== undefined) {
+    const repo = values["publish-to"], branch = values["base-branch"];
+    if (!reviewer || !repo || !branch || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9_.-]*$/i.test(repo)) {
+      throw new Error("A draft PR needs --review-model, --publish-to OWNER/REPO and --base-branch BRANCH.");
+    }
+    await git(repository, "check-ref-format", "refs/heads/" + branch);
+    target = { repo, branch };
+  }
   const client = new Client({ name: "frosty-delivery", version: "1" });
   const token = process.env.STAGEFLOW_CONTROL_TOKEN;
   const base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847";
@@ -258,7 +272,7 @@ async function main() {
     const definition = reviewer === undefined ? pipeline(values.model, values.check)
       : reviewedPipelines(values.model, reviewer, values.check, commit);
     const plan = {
-      mode: "dry-run", project_root, repository, base: commit, key, spec, review_model: reviewer,
+      mode: target ? "draft-pr" : "dry-run", target, project_root, repository, base: commit, key, spec, review_model: reviewer,
       model: values.model, check: values.check, pipeline_sha256: digest(definition),
     };
     const approval = digest(plan);
@@ -273,6 +287,14 @@ async function main() {
     const result = reviewer === undefined
       ? await launch(call, plan, approval, { checkout, definition })
       : await reviewedRun(call, plan, approval, checkout, definition);
+    if (target && result.reviewed_commit) {
+      const handoff = path.join(checkout, "handoff");
+      await mkdir(handoff, { recursive: true });
+      await git(result.checkout, "bundle", "create", path.join(handoff, "candidate.bundle"), "HEAD", "^" + commit);
+      const runs = result.rounds.map(({ implementation, review }) => ({ implementation, review }));
+      await writeFile(path.join(handoff, "delivery.json"), JSON.stringify({ plan, runs }));
+      result.handoff = handoff;
+    }
     console.log(JSON.stringify(result, null, 2));
     if (reviewer !== undefined && !result.reviewed_commit) process.exitCode = 1;
   } finally {
@@ -280,7 +302,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  main().catch((error) => {
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
