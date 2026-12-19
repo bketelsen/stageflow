@@ -91,7 +91,7 @@ Run `systemctl --user daemon-reload` and `systemctl --user enable --now frosty-w
 
 ## Try a delivery without publishing
 
-This local pilot starts a real Stageflow implementation stage. It stops at a checked working tree. Independent review, a trusted publisher and merge are still ahead.
+This local pilot starts a real Stageflow implementation stage. The basic command stops at a checked working tree. Add [independent review](#add-independent-review) for a verdict on an exact local commit. Neither mode publishes or merges.
 
 Use a disposable development VM with a running Host and a trusted test repository. Run the helper on that VM as the same user as the Host. The Host and helper must see the same paths. The stage can run shell commands and the approved check runs repository code. The separate Git checkout isolates ordinary edits. The stage still has the filesystem and network access of its execution environment. Keep push credentials off the VM and restrict network access to what the trial needs.
 
@@ -119,6 +119,25 @@ The checkout name reserves the approval locally. Repeating the command returns t
 Open the returned run link. Stageflow records observed file changes before running the command. An unchanged checkout fails even if the command passes. A failed check sends evidence to a fresh attempt in the same working tree, up to three corrections after the first attempt. The agent can try another approach, reproduce a failure, fix a prerequisite within scope or ask for guidance in the Inbox. A scope change needs a revised draft and approval. An exhausted run stays failed. This limit applies to automatic verification repairs in one run. A separate launch starts its own budget.
 
 Inspect the returned checkout with `git status --short` and `git diff BASE` using the preview’s base commit. Check new files too. The helper sets no remote and has no publish step. It keeps the checkout under the project for inspection. Remove it when finished.
+
+### Add independent review
+
+Choose a second provider. Use explicit `provider/model` IDs for both roles. The helper checks the provider names. If your installation uses aliases or proxies, confirm they represent independent providers.
+
+```bash
+reviewed=("${delivery[@]}" --review-model "$REVIEW_MODEL")
+"${reviewed[@]}"
+# Inspect both pipelines, then use this preview's approval.
+"${reviewed[@]}" --approve REPLACE_WITH_APPROVED_SHA256
+```
+
+Keep the command running. It follows the runs on the Host and prints their IDs to stderr. Answer implementation questions in the Inbox. If the helper stops, repeat the same command with the same plan and intact directory. It reads saved run IDs and Host verification history to pick up where it left off. If a start is uncertain, inspect Pipeline runs first.
+
+1. The Host stages the working tree with `git add -A`, creates a local commit directly on the approved base and records the changed paths. Check the repository’s ignore rules for generated files before starting. The Host fetches the candidate into an empty temporary repository and runs the approved command there. Ignored dependencies, generated files and local Git settings stay behind. Include any setup in the command, for example `npm ci && npm test`. The check may generate build output. A failure, changed commit or tracked edit in that temporary checkout triggers a normal repair. The implementation checkout remains available for diagnosis.
+2. The reviewer gets a fresh checkout of that commit with no remote. The first review gets the spec and candidate without the implementer’s summary. On later rounds the reviewer also gets the implementer’s claims and is asked to verify them after inspecting the full diff, including test changes. The helper checks the review commit against the verification evidence. A tracked edit during review fails the run. The checkouts still share the VM’s user and permissions.
+3. A reviewer can approve, request corrections or flag a scope decision. A correction starts from the last candidate with the reviewer’s explanation. The implementer can fix the issue, try a different approach or show evidence that the original behavior was right. A clarification without new edits is fine if the candidate still differs from the approved base. The check and review run again.
+
+There are **four implementation attempts total** across check failures and review rounds. Each new implementation run gets only the remaining attempts. The JSON result lists the rounds and their verdicts. Only approval returns `reviewed_commit` and the corresponding review checkout. A scope decision or exhausted budget exits unsuccessfully. The review stage can finish successfully with a request for changes, so use the helper’s verdict for the delivery outcome. Keep the whole directory until you finish inspecting it.
 
 ## Export and review
 
