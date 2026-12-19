@@ -32,6 +32,7 @@ import { composerMode, runViews, sessionRollups, sessionTimeline, spanColor, typ
 import { Breadcrumb, Button, PageFooter } from "../ui";
 import { AgentSessionEvalBanner } from "../../evals/AgentSessionEvalBanner";
 import { AddSessionCaseDialog } from "./AddSessionCaseDialog";
+import { ReplyMarkdown } from "./ReplyMarkdown";
 import { addAsCaseDisabledReason, canOfferAddAsCase } from "./sessionCaseModel";
 
 const POLL_MS = 3000;
@@ -137,11 +138,14 @@ function MessageBlock({
   preview,
   event,
   chat,
+  markdown,
   children,
 }: {
   author: string;
   time: string;
   text: string;
+  /** Render the text as markdown (agent replies); `"streaming"` while the reply is still arriving. */
+  markdown?: boolean | "streaming";
   parts?: unknown[];
   preview?: { phase: "skeleton" | "error"; message?: string } | null;
   event?: string;
@@ -155,7 +159,11 @@ function MessageBlock({
         <span className={`${MONO} text-[11px] leading-normal text-[var(--sf-text-3)]`}>{time}</span>
       </div>
       <div className="flex flex-col gap-3 rounded-lg border border-[var(--sf-hairline)] bg-[var(--sf-panel)] p-4">
-        {text ? <p className="whitespace-pre-wrap break-words text-[13px] leading-[1.7] text-[var(--sf-text-1)]">{text}</p> : null}
+        {text && markdown ? (
+          <ReplyMarkdown text={text} streaming={markdown === "streaming"} />
+        ) : text ? (
+          <p className="whitespace-pre-wrap break-words text-[13px] leading-[1.7] text-[var(--sf-text-1)]">{text}</p>
+        ) : null}
         {preview ? <InlinePreviewCard phase={preview.phase} message={preview.message} /> : null}
         <UiMessageParts
           parts={parts ?? []}
@@ -593,7 +601,7 @@ function SessionView({ agent, sessionId }: { agent: AgentDetail; sessionId: stri
                     />
                   ) : null}
                   {run.reply ? (
-                    <MessageBlock author={agent.agent.name} time={clockTime(run.reply.createdAt)} text={run.reply.text} parts={run.reply.parts} chat={chat}>
+                    <MessageBlock author={agent.agent.name} time={clockTime(run.reply.createdAt)} text={run.reply.text} parts={run.reply.parts} chat={chat} markdown>
                       <TraceSummary run={run} onOpen={() => runOf(run.turn.seq)} />
                     </MessageBlock>
                   ) : run.turn.status !== "running" && run.turn.status !== "waiting" ? (
@@ -605,7 +613,7 @@ function SessionView({ agent, sessionId }: { agent: AgentDetail; sessionId: stri
               {streaming ? (
                 <>
                   <MessageBlock author="You" time="now" text={streaming.prompt} />
-                  <MessageBlock author={agent.agent.name} time="…" text={streaming.reply || "…"} preview={streaming.preview} />
+                  <MessageBlock author={agent.agent.name} time="…" text={streaming.reply || "…"} preview={streaming.preview} markdown="streaming" />
                 </>
               ) : null}
               {pending ? <GateCard approval={pending} run={pendingRun} busy={deciding} onDecide={(d) => void decide(d)} onOpen={() => pendingRun && runOf(pendingRun.turn.seq)} /> : null}
