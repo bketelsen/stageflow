@@ -7,7 +7,7 @@ Frosty helps an operator decide what matters across repositories, understand why
 | Order | Outcome | State |
 | --- | --- | --- |
 | 1 | Remember findings across chats, revise reports, schedule refreshes and restore data | Working |
-| 2 | Observe GitHub activity and flag repositories needing attention | Working for watched repositories |
+| 2 | Observe GitHub activity and flag repositories needing attention | [Add public watches directly in chat](../../examples/frosty/README.md#ask-frosty-to-watch-repositories). Watch-only repositories stay outside the delivery roster. |
 | 3 | Implement approved specs, verify, correct, independently review and publish | The workstation worker follows approval through publication and CI. Humans merge. |
 | 4 | Explain repository purpose, overlapping groups, relationships, goals and decisions | [Live and advisory](../../examples/frosty/README.md#give-frosty-portfolio-context). Tested impact analysis and product direction in fresh chats. |
 | 5 | Discover and recommend work in context | [Working in chat](../../examples/frosty/README.md#ask-what-to-investigate-this-week). Uses sampled activity, deferrals, goals and [screened issue text](../../examples/frosty/README.md#read-issue-titles-and-bodies). Read-only Research covers flagged and unclassified issues. |

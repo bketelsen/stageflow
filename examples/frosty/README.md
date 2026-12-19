@@ -100,7 +100,7 @@ node examples/frosty/share.mjs daily "$SOURCE"
 node examples/frosty/github.mjs --due "$SOURCE" --targets "$TARGETS"
 ```
 
-Onboarding enables new watches hourly. It preserves existing watch settings, including pauses, and records branch and check in `delivery_targets`. Changing either clears previous baseline evidence. Removing an entry stops collection on the next invocation with that list. Pause old rows to keep the dashboard current. Neither the table nor the dashboard authorizes execution. Only the local list controls collection. Keep secrets out of checks.
+Onboarding enables new watches hourly. It preserves existing watch settings, including pauses, and records branch and check in `delivery_targets`. Changing either clears previous baseline evidence. Removing a target stops credentialed collection on the next pass. With [public watches](#ask-frosty-to-watch-repositories) enabled, pause its watch too or the worker will keep trying anonymously. Neither the table nor the dashboard authorizes execution. Keep secrets out of checks.
 
 With `--targets`, supply `FROSTY_GITHUB_TOKEN` to the collector for private repositories or higher API limits. Prefer read access to metadata, issues and Actions for just those repositories. The collector checks the repository name and visibility before fetching issues. It sends this token only to GitHub. Shared project tables contain activity metadata for private repositories too. Adding `--screen-issues` immediately after `--due` sends **private as well as public** issue titles and bodies to Jev. Get permission first and follow the reader setup below. Use this same command in the [hourly timer](#ask-frosty-to-watch-repositories).
 
@@ -143,15 +143,17 @@ Frosty uses ordinary project tables. `initiatives` connects an outcome to a know
 
 ## Ask Frosty to watch repositories
 
-The optional worker runs the same collector on an operator timer. Frosty can choose an interval and thresholds for each repository in the operator’s command. The routine is a table row. There is no model call during a check, no GitHub token, and no general code execution grant. It leaves the agent’s own report schedule available.
+Ask “Watch owner/project every two hours. Flag one open PR or one failing workflow.” Frosty can add a public repository from chat when the hourly worker runs with `--public-watches`. Frosty writes an enabled `github_watch` row. The next pass collects it and fills in `last_success` or `error`. A new chat watch defaults to two hours and both thresholds at one.
+
+This option lets anyone who can write the table enable public watches, including previously saved rows. The worker validates the lowercase owner/name, fetches repositories outside the configured list anonymously, and checks visibility before reading issues or runs. GitHub’s anonymous rate limit applies. The worker tries new public watches first, then the oldest snapshots. With `--screen-issues`, Jev also screens the new repositories. Only configured targets can use the collector’s GitHub token. Watching a project creates no clone, PR review or delivery access. Pause extra watches before disabling public watches to keep dashboard coverage accurate.
 
 1. Enable Frosty using the updated starter instructions. Existing installations can copy the watch paragraph from [the fixture](../../tests/fixtures/agents/frosty.agent.yaml). At the start of each pass the worker checks that Frosty is enabled and holds both table grants. Ask-first can remain on for either tool. The Host checks approvals when Frosty edits a watch in chat. The worker uses the operator’s Host connection for its own reads and writes.
-2. Choose the repositories and run the command below once. A new repository starts paused. Only names supplied on the command line can be fetched. Anyone able to edit this project’s tables can change the watch settings within that list.
+2. Run the command below once. Listed repositories start paused if missing. With `--public-watches` you can omit the initial names, or use `--targets "$TARGETS"` in their place. Put `--screen-issues` after `--public-watches` for issue screening. Omit `--public-watches` to restrict collection to the supplied list. The worker publishes its current mode in `github_watch` on the `worker` row as `public_watches`.
 3. Ask “Watch frostyard/chairlift every six hours. Flag two or more open PRs or at least one failed run.” Run the same command again, then ask “Read github_watch. What needs attention, and when did it last succeed?”
 4. To automate, run that command hourly with your scheduler. Use the same checkout, Host URL and local control-token environment. Keep one worker per project. A Linux example follows.
 
 ```bash
-node examples/frosty/github.mjs --due "$SOURCE" chairlift firn snosi
+node examples/frosty/github.mjs --due --public-watches "$SOURCE" chairlift firn snosi
 ```
 
 Example systemd user units in `~/.config/systemd/user/`. Substitute absolute paths. Point the optional environment file at a private file containing your Host settings, outside the checkout.
@@ -165,7 +167,7 @@ Description=Check Frostyard watches
 Type=oneshot
 WorkingDirectory=/path/to/stageflow
 EnvironmentFile=-%h/.config/frosty-watch.env
-ExecStart=/path/to/node examples/frosty/github.mjs --due /path/to/project chairlift firn snosi
+ExecStart=/path/to/node examples/frosty/github.mjs --due --public-watches /path/to/project chairlift firn snosi
 ```
 
 ```ini

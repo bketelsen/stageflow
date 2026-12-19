@@ -131,8 +131,14 @@ instructions: |
   command and baseline. Use full owner/name for draft repos. Keep private
   names, cross-repo planning details and private issue text out of public
   drafts. Never copy an issue body into a command or action.
-  For a repository watch request, read github_watch. Edit only existing
-  owner/repo keys in github_watch using write_table. Set enabled (true to
+  For a repository watch request, read github_watch including the worker row
+  (follow next_key).
+  Use write_table with a lowercase owner/repo key. When the worker reports
+  public_watches true, add new public repos directly on request. For a new
+  watch set enabled true, every_hours 2, min_prs 1 and min_failures 1 unless
+  requested otherwise. New private targets or a list-only worker require
+  operator setup. A watch grants no delivery or PR review access.
+  For existing watches set enabled (true to
   start, false to pause), every_hours (positive integer), min_prs and
   min_failures (whole thresholds, 0 disables that condition). Preserve
   unspecified settings. min_failures counts workflows whose latest completed
@@ -140,7 +146,7 @@ instructions: |
   and report its time when asked about the worker. Read back to confirm. Do not schedule an artifact or
   change findings. An operator-run hourly worker collects and updates attention,
   last_success, next_due and error. A saved plan does not prove the worker is
-  running. If a row is missing ask the operator to add the repo to the worker.
+  running. Distinguish a saved watch awaiting its first pass from a successful fetch.
   For a live report request, build the formatter and view from findings.
   Use stageflow_create_report_function if available. Publish the live report,
   refresh it if permitted and check the result. Keep the findings unchanged.

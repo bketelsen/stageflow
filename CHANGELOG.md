@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- [Ask Frosty to watch a public GitHub repository](examples/frosty/README.md#ask-frosty-to-watch-repositories) directly in chat. The optional public watch mode collects new repositories anonymously and leaves the delivery roster unchanged.
 - [Delegate a private review of an existing PR](examples/frosty/README.md#review-an-existing-pr) to a Stageflow pipeline, or give a teammate a separate assignment. `read_table` can wait for a worker to change a row's status.
 - [Package Frosty and update an installation](examples/frosty/README.md#package-and-update-frosty). The Host previews and applies compatible table and agent changes. Pick reports and schedule them locally. Agent pages now link to their live reports.
 - [Request a delivery batch from Frosty](examples/frosty/README.md#dispatch-a-batch-from-chat) with per-task models. The Inbox shows external worker approvals across registered projects. The operator worker follows each approved task through review and records PRs for human merge.

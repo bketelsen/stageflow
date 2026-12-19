@@ -748,6 +748,60 @@ it("imports public Frostyard observations per repository without changing decisi
   }
 });
 
+it("picks up public watches from chat without extending the credentialed roster", async () => {
+  const { collect } = await import("../examples/frosty/github.mjs");
+  const { host, target, sample, share, table, close } = await setup();
+  const github = { publicWatches: true, token: "operator-token", privateRepos: new Set(["local/private"]) };
+  const tick = () => collect(target, ["local/private"], host.url, undefined, true, undefined, github);
+  const requests: [string, string | null][] = [];
+  const realFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: string | URL | Request, options?: RequestInit) => {
+    const request = input instanceof Request ? input : new Request(input, options);
+    const url = new URL(request.url);
+    if (url.origin === new URL(host.url).origin) return realFetch(request);
+    expect(url.origin).toBe("https://api.github.com");
+    const repo = url.pathname.split("/").slice(2, 4).join("/");
+    requests.push([repo, request.headers.get("authorization")]);
+    if (url.pathname.endsWith("/issues")) return Response.json([]);
+    if (url.pathname.endsWith("/runs")) return Response.json({ workflow_runs: [] });
+    return Response.json({ full_name: repo, default_branch: "main", private: repo.endsWith("/private"),
+      html_url: "https://github.com/" + repo, updated_at: "2026-01-01T00:00:00Z" });
+  });
+  try {
+    await share("sample", sample);
+    await share("install", sample, target, "local/test");
+    expect((await fetch(host.url + "/api/agents/frosty/enable?project_root=" + encodeURIComponent(target), { method: "POST" })).ok).toBe(true);
+    await tick();
+    const watches = async () => (await table(target, "read_table", { table: "github_watch" })).rows;
+    expect(await watches()).toContainEqual({ key: "worker", values: expect.objectContaining({ public_watches: true }) });
+    const set = { enabled: true, every_hours: 2, min_prs: 1, min_failures: 1 };
+    await table(target, "write_table", { table: "github_watch", rows:
+      ["local/private", "other/project", "other/private", "other/..", "other/a?b", "other/a/b"].map(key => ({ key, set })) });
+    await expect(tick()).rejects.toThrow("other/private");
+    expect(requests).toEqual([
+      ...Array(3).fill(["local/private", "Bearer operator-token"]),
+      ["other/private", null], ...Array(3).fill(["other/project", null]),
+    ]);
+    expect(await watches()).toContainEqual({ key: "other/project", values: expect.objectContaining({ last_success: expect.any(String), error: "" }) });
+    await table(target, "write_table", { table: "github_watch", rows:
+      ["other/project", "other/private"].map(key => ({ key, set: { enabled: false } })) });
+    await tick();
+    expect(requests).toHaveLength(7);
+    expect(await watches()).toContainEqual({ key: "other/project", values: expect.objectContaining({ next_due: "" }) });
+    await table(target, "write_table", { table: "github", rows: [
+      { key: "other/project", set: { observed_at: "2025-01-01T00:00:00Z" } },
+    ] });
+    await table(target, "write_table", { table: "github_watch", rows:
+      ["other/project", "other/z-new"].map(key => ({ key, set })) });
+    await tick();
+    expect(requests.slice(7).map(([repo]) => repo)).toEqual([...Array(3).fill("other/z-new"), ...Array(3).fill("other/project")]);
+    expect((await table(target, "read_table", { table: undefined })).tables).not.toContain("delivery_targets");
+  } finally {
+    vi.unstubAllGlobals();
+    await close();
+  }
+});
+
 it("collects only due operator-listed watches, reuses saved results and honors revocation", async () => {
   const { collect } = await import("../examples/frosty/github.mjs");
   const { host, target, sample, share, table, agent, close } = await setup();
