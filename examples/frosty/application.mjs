@@ -16,7 +16,7 @@ const schemas = [
 ];
 const helpers = [
   "README.md", "application.mjs", "share.mjs", "daily.mjs", "isMain.mjs", "frosty_research.agent.yaml",
-  "read_issue.function.yaml", "github.mjs", "watch.mjs", "issues.mjs", "portfolio.mjs", "operator.mjs", "frosty",
+  "read_issue.function.yaml", "github.mjs", "githubMcp.mjs", "githubTools.mjs", "githubReruns.mjs", "watch.mjs", "issues.mjs", "portfolio.mjs", "operator.mjs", "frosty",
   "review.mjs", "frosty-pr-review.pipeline.yaml", "frosty_partner.agent.yaml",
   "dispatch.mjs", "delivery.mjs", "publish.mjs", "replay.mjs", "ci.mjs", "overview.oui", "frosty_overview.function.yaml",
 ];
@@ -118,7 +118,7 @@ async function pack() {
   for (const name of helpers) files.push(["support/" + name, await readFile(new URL(name, import.meta.url))]);
   files.push(["support/package.json", JSON.stringify({
     private: true, type: "module", engines: { node: ">=24" },
-    dependencies: { "@modelcontextprotocol/client": "2.3.1", yaml: "2.9.1", "better-sqlite3": "13.0.3" },
+    dependencies: { "@modelcontextprotocol/client": "2.3.1", "@modelcontextprotocol/server": "2.4.0", zod: "4.6.6", yaml: "2.9.1", "better-sqlite3": "13.0.3" },
   }, null, 2) + "\n"]);
   await mkdir(dir);
   await mkdir(join(dir, "support"));

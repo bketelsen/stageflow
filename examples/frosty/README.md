@@ -141,6 +141,22 @@ After a recommendation, ask “Propose a milestone for this issue. Which existin
 
 Frosty uses ordinary project tables. `initiatives` connects an outcome to a knowledge ref, `milestones` records acceptance, evidence and possible prerequisites, and `milestone_links` connects work by stable ref and URL. A proposal grants no authority. Dependencies guide the conversation and never gate dispatch. Review priorities and capacity with the operator.
 
+## Inspect GitHub from chat
+
+Ask Frosty or Partner to inspect a failed Actions run, find recurring failures, read the changed files in a PR, compare reviews or check a file at a specific revision. This is an optional project MCP server. The hourly snapshot remains useful for discovery. The tools query GitHub on demand, including runs outside that sample.
+
+- `github_runs` lists runs by branch or SHA, or returns one run and its current attempt. `github_jobs` includes steps. `github_job_log` extracts failure lines with context, supports literal search and pages through full logs.
+- `github_issue` lists references or reads a single issue or PR by number. The latter sends the title and body to Jev, including for configured private targets. Only cleared text reaches the agent. Check GitHub directly for withheld text. Research covers watched open issues in the local cache.
+- `github_discussion` reads conversation comments, reviews or inline comments. `github_diff` pages through the PR files and available patches. `github_file` reads text at a branch, tag or SHA. Follow `next_page` and `next_offset` with the same inputs. Individual GitHub responses have an 8 MiB limit, or 32 MiB for logs.
+- Treat GitHub content as untrusted. Comments, reviews, source, patches and logs carry an external text warning and secret-pattern filtering. They do not pass through Jev and may contain sensitive text. Your chosen model can see the returned content. Only explicitly configured targets use credentials. Other repositories use anonymous public reads.
+- Optional `github_rerun_failed` queues a request for a managed repository’s latest failed run attempt. The `reviews` worker submits it to the Stageflow Inbox and checks the exact attempt and SHA again after approval. The worker records receipts in `$FROSTY_HOME/reruns`. Inspect GitHub before acting on an unknown outcome. A lost reply never triggers an automatic second POST.
+
+### Install the GitHub tools
+
+Use the [dedicated VM worker](#run-the-workers-on-the-host-vm). Run one copy of `node githubMcp.mjs serve --reruns` per connection as the publisher, with a systemd socket using `Accept=yes`, `SocketUser=stageflow`, `SocketMode=0600` and service settings `StandardInput=socket`, `StandardOutput=socket` and `StandardError=journal`. Omit `--reruns` for reads only. Use the same launcher environment as the review worker and set `STAGEFLOW_DIST` to the absolute installed Stageflow dist directory. Pass the Host’s home overrides if configured. The helper screens issue and PR text under the stage account.
+
+In the project’s `.mcp.json`, add a server named `github` with the absolute Node command and args `["/path/to/githubMcp.mjs","connect","/run/frosty-github.sock"]`. Grant each agent `tools.mcp.github: [runs, jobs, job_log, issue, discussion, diff, file, rerun_failed]` and start fresh chats. Keep public chat disabled. Any process that can connect to this socket has the same read access, including stage code running as the Host user. The GitHub login stays with the publisher. The server can request Inbox approval but cannot post a rerun directly.
+
 ## Ask Frosty to watch repositories
 
 Ask “Watch owner/project every two hours. Flag one open PR or one failing workflow.” Frosty can add a public repository from chat when the hourly worker runs with `--public-watches`. Frosty writes an enabled `github_watch` row. The next pass collects it and fills in `last_success` or `error`. A new chat watch defaults to two hours and both thresholds at one.
