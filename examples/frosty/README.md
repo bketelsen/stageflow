@@ -22,6 +22,47 @@ In the console, select the source project, review Frosty and enable it. Send the
 1. “Track flaky-test failures in demo/alpha (log 17) and demo/beta (log 23). Publish the backlog.”
 2. “Defer Alpha until the next release because we’re waiting for the new runner. Update the report.”
 
+## Give Frosty portfolio context
+
+The [portfolio roadmap](../../docs/agents/frosty-roadmap.md) describes how inventory, discovery and delivery fit together. The starter can use portfolio tables when present. For an existing Frosty, copy the opening portfolio paragraphs from [the starter instructions](../../tests/fixtures/agents/frosty.agent.yaml) into that agent, preserving local choices.
+
+The optional importer reads a local SQLite snapshot of the original Frostyard OpenBot tables. It sends selected rows to the Host using the same settings as above. Keep the database, relationship notes and imported project private. Reading a row in chat can send its contents to the configured model provider.
+
+If you have a trusted SQL export, restore it into a new local database first. Only run SQL you trust. Use a fresh directory outside the checkout.
+
+```bash
+work=$(mktemp -d)
+sqlite3 -bail "$work/portfolio.db" < "$EXPORT/schema.sql"
+sqlite3 -bail "$work/portfolio.db" < "$EXPORT/data.sql"
+node examples/frosty/portfolio.mjs "$SOURCE" "$work/portfolio.db" "$LINKS"
+```
+
+Omit `"$LINKS"` to start with an empty relationships table. The optional file is a JSON array of directed links interpreted from source evidence. Use the repository spelling in the inventory. For example, if the snapshot contains these two repositories, a link might look like this.
+
+```json
+[
+  {
+    "from_repo": "demo/setup",
+    "relation": "installs images from",
+    "to_repo": "demo/image",
+    "status": "inferred",
+    "source": "Installer design notes, section 2. Confirm which image variants are supported."
+  }
+]
+```
+
+| Project table | Source and lookup |
+| --- | --- |
+| `repositories` | `frostyard_repositories` by full repo name. The row key is lowercase. The repo column retains original spelling. |
+| `groups`, `memberships` | `frostyard_groups` and `frostyard_group_memberships`. Match group name and repo. A repo can belong to several groups. |
+| `relationships` | Direct links with source and status. Check both ends when assessing impact. |
+| `knowledge` | `frostyard_knowledge` with type, status, rationale, provenance, dates and review context. References use `openbot-<id>`. |
+| `knowledge_scope` | `frostyard_knowledge_scope` maps a ref to a repository, group or organization (`*`). Notes with no scope stay unscoped. |
+
+Use one source inventory per project. The importer inserts missing keys only. A rerun keeps local edits, adds missing rows and never removes old ones. Writes commit per batch, so an interrupted import can be repeated. Use chat to reconcile changed facts. The importer leaves watches, jobs, approvals and delivery settings alone. Membership, priority and historical policies inform suggestions without restricting execution.
+
+Try a fresh conversation. Ask “If we change how images are built, what else might be affected? Separate evidence from assumptions.” Then ask which goals are agreed, which questions remain open and why. Check that Frosty cites the relevant records.
+
 ## Read public Frostyard activity
 
 From the checkout, use the same Host settings and project as above. Pass one or more short repository names. This command runs once, with no model calls.

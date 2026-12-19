@@ -275,6 +275,7 @@ The project's coding agents can use the 37 [Compound Engineering](https://github
 
 ## Documentation
 
+- For Frosty or Frostyard work, start with the [portfolio roadmap](docs/agents/frosty-roadmap.md). Keep the next user outcome and live installation status current as work advances.
 - Public docs index: [docs/README.md](docs/README.md)
 - Human contributor flow: [CONTRIBUTING.md](CONTRIBUTING.md)
 

@@ -5,6 +5,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import Database from "better-sqlite3";
 import { expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { scriptedFakeAgent } from "../src/agent/fakeAgent.js";
@@ -20,7 +21,7 @@ it("runs the Frosty CLIs through a symlinked release directory", async () => {
   try {
     const current = path.join(dir, "current");
     await symlink(path.resolve("examples/frosty"), current, "junction");
-    for (const name of ["publish", "delivery", "github"]) {
+    for (const name of ["publish", "delivery", "github", "portfolio"]) {
       await expect(promisify(execFile)(process.execPath, [path.join(current, name + ".mjs")]))
         .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("Use " + name + ".mjs") });
     }
@@ -74,6 +75,66 @@ async function setup(backend = scriptedFakeAgent([])) {
   };
   return { host, source, target, bundle, sample, share, agent, table, close };
 }
+
+it("imports scoped portfolio evidence once and keeps later edits, watches and other projects separate", async () => {
+  const { host, source, target, table, close } = await setup();
+  try {
+    const file = path.join(source, "snapshot.db");
+    const links = path.join(source, "relationships.json");
+    const db = new Database(file);
+    try {
+      db.exec(`
+        CREATE TABLE frostyard_repositories(id,repo,purpose,criticality,lifecycle,priority,source);
+        INSERT INTO frostyard_repositories VALUES (1,'demo/Image','OS','High','Active','Hold','operator'),
+          (2,'demo/setup','Installer','High','Active','Focus','operator');
+        CREATE TABLE frostyard_groups(id,name,purpose);
+        INSERT INTO frostyard_groups VALUES (1,'Desktop','OS and apps'),(2,'Images','Builds');
+        CREATE TABLE frostyard_group_memberships(repo_id,group_id);
+        INSERT INTO frostyard_group_memberships VALUES (1,1),(1,2),(2,1);
+        CREATE TABLE frostyard_knowledge(id,type,title,body,rationale,status,source,created_at,updated_at,review_at,review_trigger,supersedes);
+        INSERT INTO frostyard_knowledge VALUES
+          (1,'question','Which toolkit?','Explore options',NULL,'open','meeting','yesterday','today',NULL,'design review',NULL),
+          (2,'decision','Former pilot','Completed',NULL,'fulfilled','minutes','yesterday','today',NULL,NULL,NULL);
+        CREATE TABLE frostyard_knowledge_scope(knowledge_id,scope,target_id);
+        INSERT INTO frostyard_knowledge_scope VALUES (1,'group',1),(1,'repository',1),(1,'organization',0);
+        CREATE TABLE frostyard_execution_queue(job_key);
+        INSERT INTO frostyard_execution_queue VALUES ('never-run');
+      `);
+    } finally {
+      db.close();
+    }
+    const link = { from_repo: "demo/setup", relation: "installs", to_repo: "demo/Image", status: "recorded", source: "operator" };
+    const seed = () => promisify(execFile)(process.execPath, ["examples/frosty/portfolio.mjs", target, file, links], {
+      env: { ...process.env, STAGEFLOW_URL: host.url },
+    });
+    await writeFile(links, JSON.stringify([{ ...link, to_repo: "demo/missing" }]));
+    await expect(seed()).rejects.toThrow(/two known repositories/);
+    expect((await mcpCall(host.url, "read_table", { project_root: target })).payload).toMatchObject({ tables: [] });
+    await writeFile(links, JSON.stringify([link]));
+    expect((await seed()).stdout).toContain("repositories 2 inserted");
+    const read = async (name: string, where = {}) => (await table(target, "read_table", { table: name, where })).rows;
+    expect(await read("memberships", { repo: "demo/Image" })).toHaveLength(2);
+    expect(await read("relationships", { to_repo: "demo/Image" })).toMatchObject([{ values: link }]);
+    expect(await read("knowledge_scope")).toMatchObject([
+      { values: { ref: "openbot-1", target: "Desktop" } },
+      { values: { ref: "openbot-1", target: "*" } },
+      { values: { ref: "openbot-1", target: "demo/Image" } },
+    ]);
+    expect(await read("knowledge")).toMatchObject([
+      { values: { status: "open", review_trigger: "design review" } },
+      { values: { status: "fulfilled" } },
+    ]);
+    await table(target, "write_table", { table: "repositories", rows: [{ key: "demo/image", set: { priority: "Focus" } }] });
+    expect((await seed()).stdout).toContain("repositories 0 inserted");
+    expect(await read("repositories", { priority: "Focus" })).toHaveLength(2);
+    expect((await mcpCall(host.url, "read_table", { project_root: target })).payload).toMatchObject({
+      tables: ["groups", "knowledge", "knowledge_scope", "memberships", "relationships", "repositories"],
+    });
+    expect((await mcpCall(host.url, "read_table", { project_root: source })).payload).toMatchObject({ tables: [] });
+  } finally {
+    await close();
+  }
+});
 
 it("shares Frosty's evolved schema and refreshes the overview from the destination alone", async () => {
   const { host, source, target, bundle, sample, share, agent, table, close } = await setup();
