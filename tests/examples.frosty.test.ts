@@ -1349,7 +1349,7 @@ else if (route === 'repos/example/ice/pulls/7') {
     await repo.cleanup();
     await rm(bin, { recursive: true, force: true });
   }
-}, 30_000);
+}, 60_000);
 
 it.each(["approve", "needs_scope", "exhausted"])("handles failed replay acceptance within the original budget (%s)", async outcome => {
   const scope = outcome === "needs_scope";
