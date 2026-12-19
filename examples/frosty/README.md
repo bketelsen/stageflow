@@ -175,7 +175,29 @@ Leave the publisher running. It reads required check names from the base branch�
 
 The publisher checks the open PR’s branch and commit again before requesting review. Failures, cancellations, two minutes without active matching checks, or a 45-minute wait leave the draft for inspection. Each GitHub CLI call has a 30-second timeout. After a timeout or GitHub error, check the PR and repeat the same command to resume.
 
-The result includes `draft`, the observed `base_tip` and `base_advanced`. A newer base alone leaves the reviewed commit intact. If an update is required, see the [local rebase trial](../../docs/agents/tables-pilot-results.md#replaying-one-commit-on-a-new-base).
+The result includes `draft`, the observed `base_tip` and `base_advanced`. The publisher fetches the target branch from Git before marking ready and again before reporting the result. GitHub’s PR record can still show the original base. A newer base alone leaves the reviewed commit intact.
+
+### Preview a rebase
+
+When branch rules require an update or you want to check for conflicts, run this on the publisher with the original handoff and approval. Use a Git version with `merge-tree --write-tree --merge-base` support. Choose a fresh output path in a private directory.
+
+```bash
+node examples/frosty/publish.mjs "$HANDOFF" --approve "$APPROVAL" \
+  --preview-rebase "$PRIVATE_DIR/replay.bundle"
+```
+
+Preview requires the open PR to still point at the reviewed commit. It reads the current target branch and tries the single change on top of it in a temporary bare repository. It never pushes, changes PR status, or runs candidate code. The JSON reports the original `candidate`, the observed `base_tip` and one of four results.
+
+| `replay` | What to do |
+| --- | --- |
+| `current` | The original base is still current. Leave the PR alone. |
+| `already_included` | Replaying the change would leave the target tree unchanged. Check whether the PR is still needed. |
+| `conflict` | Use `paths` to explain the competing edits to the implementer. |
+| `needs_verification` | Inspect `replayed_commit` in the new bundle. This is the only outcome that writes a file. |
+
+To inspect a clean replay, use a scratch clone containing `base_tip` and run `git fetch "$PRIVATE_DIR/replay.bundle" refs/heads/replay`. Run `git diff FETCH_HEAD^ FETCH_HEAD` there. Repeating the preview with the same commits, Git version and merge settings produces the same commit ID.
+
+The original approval still covers only the original base. A [clean replay can fail acceptance](../../docs/agents/tables-pilot-results.md#replaying-one-commit-on-a-new-base). An updated delivery needs fresh approval, a clean check and independent review before publication. This example stops at preview.
 
 ## Export and review
 

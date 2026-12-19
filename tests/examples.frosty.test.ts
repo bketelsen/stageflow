@@ -929,6 +929,9 @@ const fs = require('node:fs'), dir = process.env.FAKE_GH_DIR
 const [cmd, hostFlag, host, route, ...args] = process.argv.slice(2)
 if (cmd === 'pr' && host === '7' && route === '--repo' && args[0] === 'github.com/example/ice') {
   if (hostFlag === 'checks' && args.includes('name,bucket,event')) {
+    if (fs.existsSync(dir+'/move-base')) {
+      require('node:child_process').execFileSync('git', ['-C',dir+'/repo.git','update-ref','refs/heads/main',fs.readFileSync(dir+'/move-base','utf8')])
+    }
     console.log(JSON.stringify([{name:'tests',event:'pull_request',bucket:fs.existsSync(dir+'/green') ? 'pass' : 'fail'}]))
   } else if (hostFlag === 'ready') fs.writeFileSync(dir+'/ready','yes',{flag:'wx'})
   else process.exit(4)
@@ -961,6 +964,7 @@ else if (route === 'repos/example/ice/pulls/7') {
     await expect(cli("delivery", [...draft, "--approve", dry.approval])).rejects.toThrow("Approval does not match");
     const result = await cli("delivery", [...draft, "--approve", approval]);
     const publish = (digest = approval) => cli("publish", [result.handoff, "--approve", digest]);
+    const preview = (file = "preview") => cli("publish", [result.handoff, "--approve", approval, "--preview-rebase", path.join(bin, file)]);
     const ref = "refs/heads/frosty/" + approval;
     const file = path.join(result.handoff, "delivery.json");
     const packet = JSON.parse(await readFile(file, "utf8"));
@@ -977,9 +981,13 @@ else if (route === 'repos/example/ice/pulls/7') {
     await git("push", upstream, "+" + unrelated + ":refs/heads/main");
     await expect(publish()).rejects.toThrow("no longer contains");
     expect(await git("ls-remote", remote, ref)).toBe("");
-    await git("commit", "--allow-empty", "-m", "ordinary advance");
+    await writeFile(path.join(repo.root, "unrelated"), "new on main");
+    await git("add", "unrelated");
+    await git("commit", "-m", "ordinary advance");
     const advanced = await git("rev-parse", "HEAD");
-    await git("push", upstream, "+HEAD:refs/heads/main");
+    await git("push", upstream, "+" + plan.base + ":refs/heads/main", "HEAD:refs/heads/next");
+    await expect(preview()).rejects.toThrow("existing Frosty PR");
+    expect(await git("ls-remote", remote, ref)).toBe("");
     await expect(publish()).rejects.toThrow("gh api");
     if (fork) expect(await git("ls-remote", upstream, ref)).toBe("");
     expect(await git("-C", remote, "rev-parse", ref)).toBe(result.reviewed_commit);
@@ -990,7 +998,7 @@ else if (route === 'repos/example/ice/pulls/7') {
     await git("-C", remote, "update-ref", ref, result.reviewed_commit);
     const pr = {
       number: 7, state: "open", draft: true, html_url: "draft-url", head: { repo: { id: fork ? 2 : 1 }, ref: "frosty/" + approval, sha: result.reviewed_commit },
-      base: { repo: { id: 1, full_name: "example/ice" }, ref: "main", sha: advanced },
+      base: { repo: { id: 1, full_name: "example/ice" }, ref: "main", sha: plan.base },
     };
     await writeFile(path.join(bin, "view"), JSON.stringify(pr));
     await writeFile(path.join(bin, "retry"), "");
@@ -999,14 +1007,32 @@ else if (route === 'repos/example/ice/pulls/7') {
       await writeFile(path.join(bin, "pr"), JSON.stringify([pr]));
       await writeFile(path.join(bin, "green"), "");
       await writeFile(path.join(bin, "moved"), "");
+      await expect(preview()).rejects.toThrow("PR changed or closed");
       await expect(publish()).rejects.toThrow("PR changed or closed");
       expect(await readdir(bin)).not.toContain("ready");
       await rm(path.join(bin, "moved"));
+      await writeFile(path.join(bin, "move-base"), unrelated);
+      await expect(publish()).rejects.toThrow("no longer contains");
+      expect(await readdir(bin)).not.toContain("ready");
+      await git("-C", upstream, "update-ref", "refs/heads/main", plan.base);
+      await writeFile(path.join(bin, "move-base"), advanced);
+    } else {
+      await git("-C", upstream, "update-ref", "refs/heads/main", advanced);
     }
-    expect(await publish()).toMatchObject({ url: "draft-url", candidate: result.reviewed_commit, draft: fork, base_advanced: true });
+    expect(await publish()).toMatchObject({ url: "draft-url", candidate: result.reviewed_commit, draft: fork, base_advanced: true, base_tip: advanced });
     expect((await readdir(bin)).includes("ready")).toBe(!fork);
     await writeFile(path.join(bin, "pr"), JSON.stringify([{ ...pr, draft: fork }]));
     expect(await publish()).toMatchObject({ url: "draft-url", draft: fork });
+    const replay = await preview();
+    expect(replay).toMatchObject({ replay: "needs_verification", base_tip: advanced, candidate: result.reviewed_commit });
+    expect((await preview("repeat")).replayed_commit).toBe(replay.replayed_commit);
+    await expect(preview()).rejects.toThrow("EEXIST");
+    await git("fetch", replay.bundle, "refs/heads/replay");
+    expect(await git("rev-list", "--parents", "-1", "FETCH_HEAD")).toBe(replay.replayed_commit + " " + advanced);
+    expect(await git("show", "FETCH_HEAD:README")).toBe("fixed!");
+    expect(await git("show", "FETCH_HEAD:unrelated")).toBe("new on main");
+    expect(await git("-C", remote, "rev-parse", ref)).toBe(result.reviewed_commit);
+    expect((await readdir(bin)).includes("ready")).toBe(!fork);
     await writeFile(path.join(bin, "pr"), JSON.stringify([{ ...pr, state: "closed" }]));
     await expect(publish()).rejects.toThrow("PR changed or closed");
     const requests = (await readFile(path.join(bin, "creates"), "utf8")).trim().split("\n");
@@ -1015,6 +1041,20 @@ else if (route === 'repos/example/ice/pulls/7') {
     expect(requests[0]).toContain("Update the examples.");
     expect(requests[0]).not.toContain("Fix README.");
     expect(await git("-C", upstream, "rev-parse", "main")).toBe(advanced);
+    if (!fork) {
+      const moveBase = async (tip: string) => {
+        await git("push", upstream, "+" + tip + ":refs/heads/main");
+        await writeFile(path.join(bin, "pr"), JSON.stringify([pr]));
+        return preview("unused");
+      };
+      expect(await moveBase(plan.base)).toMatchObject({ replay: "current" });
+      expect(await moveBase(replay.replayed_commit)).toMatchObject({ replay: "already_included" });
+      await writeFile(path.join(repo.root, "README"), "competing edit\n");
+      await git("add", "README");
+      await git("commit", "-m", "also edit README");
+      expect(await moveBase(await git("rev-parse", "HEAD"))).toMatchObject({ replay: "conflict", paths: ["README"] });
+      expect(await readdir(bin)).not.toContain("unused");
+    }
   } finally {
     await close();
     await repo.cleanup();
@@ -1035,7 +1075,7 @@ function ciTrial(required = false) {
   const now = () => elapsed;
   const pause = async (ms: number) => { elapsed += ms; };
   const reload = async () => ({ ...pr });
-  return { pr, api, now, pause, reload };
+  return { pr, api, now, pause, reload, checkBase: vi.fn(async () => {}) };
 }
 
 it("ignores push runs and waits for both branch protection and ruleset checks to pass", async () => {
@@ -1053,6 +1093,7 @@ it("ignores push runs and waits for both branch protection and ruleset checks to
     return JSON.stringify(jobs);
   };
   expect(await readyAfterCi({ ...trial, gh })).toMatchObject({ draft: false });
+  expect(trial.checkBase).toHaveBeenCalledTimes(1);
 });
 
 it("allows external CI time to register when no checks are required", async () => {

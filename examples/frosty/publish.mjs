@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
+import { constants, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
@@ -62,12 +62,44 @@ async function verifiedCandidate({ plan, runs }, approval) {
   throw new Error("No approved candidate.");
 }
 
-async function publish(cwd, directory, plan, approval, candidate) {
+function gitAt(cwd, env = process.env) {
+  return async (...args) => (await execute("git", args, { cwd, env, timeout: 120_000, killSignal: "SIGKILL" })).stdout.trim();
+}
+
+async function previewRebase(cwd, base, tip, candidate, output) {
+  if (base === tip) return { replay: "current" };
+  const git = gitAt(cwd);
+  let tree;
+  try {
+    tree = await git("merge-tree", "--write-tree", "--merge-base=" + base, "--name-only", "--no-messages", "-z", tip, candidate);
+  } catch (error) {
+    if (error.code !== 1 || !error.stdout) throw error;
+    return { replay: "conflict", paths: error.stdout.split("\0").slice(1).filter(Boolean) };
+  }
+  tree = tree.split("\0")[0];
+  if (tree === await git("rev-parse", tip + "^{tree}")) return { replay: "already_included" };
+
+  // Keep commit identity stable across retries, regardless of the publisher's clock and Git identity.
+  const date = await git("show", "-s", "--format=%cI", candidate);
+  const commit = gitAt(cwd, {
+    ...process.env, GIT_AUTHOR_NAME: "Frosty", GIT_COMMITTER_NAME: "Frosty",
+    GIT_AUTHOR_EMAIL: "frosty@localhost", GIT_COMMITTER_EMAIL: "frosty@localhost",
+    GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date,
+  });
+  const replayed = await commit("commit-tree", tree, "-p", tip, "-m", "Replay Frosty candidate " + candidate);
+  const ref = "refs/heads/replay";
+  await git("update-ref", ref, replayed);
+  await git("bundle", "create", "replay.bundle", ref, "^" + tip);
+  await copyFile(path.join(cwd, "replay.bundle"), output, constants.COPYFILE_EXCL);
+  return { replay: "needs_verification", replayed_commit: replayed, bundle: output };
+}
+
+async function publish(cwd, directory, plan, approval, candidate, preview) {
   const { repo, branch, push_to: pushTo, summary } = plan.target;
   const crossRepo = pushTo.toLowerCase() !== repo.toLowerCase();
   const head = "frosty/" + approval;
   const ref = "refs/heads/" + head;
-  const git = async (...args) => (await execute("git", args, { cwd, timeout: 120_000, killSignal: "SIGKILL" })).stdout.trim();
+  const git = gitAt(cwd);
   const ghOptions = { cwd, timeout: 30_000, killSignal: "SIGKILL" };
   const api = async (...args) => JSON.parse((await execute("gh", ["api", "--hostname", "github.com", ...args], ghOptions)).stdout);
   const target = await api("repos/" + repo);
@@ -112,18 +144,22 @@ async function publish(cwd, directory, plan, approval, candidate) {
     const gh = async (action, ...args) => (await execute("gh", [
       "pr", action, String(pr.number), "--repo", "github.com/" + repo, ...args,
     ], ghOptions)).stdout;
-    const reload = async () => {
-      const current = confirm(await api(pulls + "/" + pr.number));
-      if (current.base.sha !== baseTip) await checkBase();
-      return current;
-    };
-    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, api, gh, reload }) : pr;
+    const reload = async () => confirm(await api(pulls + "/" + pr.number));
+    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, api, gh, reload, checkBase }) : pr;
+    await checkBase();
     return { url: result.html_url, draft: result.draft, base_tip: baseTip, base_advanced: baseTip !== plan.base };
   }
   const prs = await api(pulls + "?state=all&head=" + encodeURIComponent(label));
   const existing = prs.find(pr => pr.head.repo?.id === source.id);
   const current = await tip();
   if (current && current !== candidate) throw new Error("Publication branch already has another commit.");
+  if (preview !== undefined) {
+    if (!existing || !current) throw new Error("Preview requires an existing Frosty PR and branch.");
+    const pr = confirm(await api(pulls + "/" + existing.number));
+    // GitHub's PR base SHA can stay at the creation commit after the branch advances.
+    await checkBase();
+    return { url: pr.html_url, base_tip: baseTip, ...await previewRebase(cwd, plan.base, baseTip, candidate, preview) };
+  }
   if (existing) {
     if (!current) throw new Error("Publication branch is missing. Inspect " + existing.html_url);
     return finish(existing);
@@ -143,14 +179,18 @@ async function publish(cwd, directory, plan, approval, candidate) {
 }
 
 async function main() {
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: { approve: { type: "string" } } });
-  if (positionals.length !== 1 || !values.approve) throw new Error("Use publish.mjs HANDOFF --approve SHA256");
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: {
+    approve: { type: "string" }, "preview-rebase": { type: "string" },
+  } });
+  if (positionals.length !== 1 || !values.approve || values["preview-rebase"] === "") {
+    throw new Error("Use publish.mjs HANDOFF --approve SHA256 [--preview-rebase FILE]");
+  }
   const directory = path.resolve(positionals[0]);
   const handoff = JSON.parse(await readFile(path.join(directory, "delivery.json"), "utf8"));
   const candidate = await verifiedCandidate(handoff, values.approve);
   const cwd = await mkdtemp(path.join(tmpdir(), "frosty-publish-"));
   try {
-    const result = await publish(cwd, directory, handoff.plan, values.approve, candidate);
+    const result = await publish(cwd, directory, handoff.plan, values.approve, candidate, values["preview-rebase"]);
     console.log(JSON.stringify({ ...result, candidate }));
   } finally {
     await rm(cwd, { recursive: true, force: true });

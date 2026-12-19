@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- [Preview a Frosty rebase](examples/frosty/README.md#preview-a-rebase) against the current target branch. A clean replay produces a local bundle for inspection and leaves the published PR unchanged.
 - The [Frosty publisher](examples/frosty/README.md#wait-for-ci-and-request-human-review) follows CI and marks the reviewed PR ready when checks pass. Use `--draft-only` to leave it in draft.
 - The [Frosty draft PR publisher](examples/frosty/README.md#hand-a-reviewed-commit-to-the-draft-pr-publisher) checks the approved base and Host review evidence on a separate machine before pushing the reviewed commit and opening a draft.
 - The [Frosty dry run](examples/frosty/README.md#add-independent-review) can use a second provider for independent review of the checked local commit. Review feedback and check failures share three corrections.
