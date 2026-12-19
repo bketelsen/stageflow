@@ -42,10 +42,10 @@ Summarize the result and any unresolved concerns. The Host runs the approved che
   };
 }
 
-function provider(model) {
+function modelId(model) {
   const match = /^([^/\s]+)\/\S+$/.exec(model);
   if (!match) throw new Error("Use provider/model for both models in a reviewed dry run.");
-  return match[1].toLowerCase();
+  return model.toLowerCase();
 }
 
 function cleanAcceptance(check) {
@@ -65,7 +65,7 @@ test "$(git rev-parse HEAD)" = "$candidate"`;
 }
 
 export function reviewedPipelines(model, reviewer, check, base) {
-  if (provider(model) === provider(reviewer)) throw new Error("Choose a different provider name for review. This compares names only, so check aliases and proxies.");
+  if (modelId(model) === modelId(reviewer)) throw new Error("Choose a different model for review. Check aliases and proxies.");
   const implement = pipeline(model, check);
   const stage = implement.stages[0];
   stage.system_prompt += `
@@ -164,8 +164,13 @@ export async function waitForAttempt(call, runId, stageId) {
 }
 
 async function finish(call, runId, stageId) {
-  const { run, attempts } = await waitForAttempt(call, runId, stageId);
-  return stageResult(run, attempts, stageId);
+  try {
+    const { run, attempts } = await waitForAttempt(call, runId, stageId);
+    return stageResult(run, attempts, stageId);
+  } catch (error) {
+    error.receipt = { run_id: runId, error: stageId === "review" ? "Review failed. Inspect the run." : "Implementation failed. Inspect the run." };
+    throw error;
+  }
 }
 
 export function stageResult(run, attempts, stageId) {
@@ -304,7 +309,7 @@ async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
-      model: { type: "string" }, check: { type: "string" }, approve: { type: "string" },
+      receipt: { type: "boolean" }, model: { type: "string" }, check: { type: "string" }, approve: { type: "string" },
       fork: { type: "string" }, "public-summary": { type: "string" }, "draft-only": { type: "boolean" },
       "review-model": { type: "string" }, "publish-to": { type: "string" }, "base-branch": { type: "string" },
     },
@@ -358,6 +363,9 @@ async function main() {
     }
     console.log(JSON.stringify(result, null, 2));
     if (reviewer !== undefined && !result.reviewed_commit) process.exitCode = 1;
+  }).catch(error => {
+    if (values.receipt && error.receipt) console.log(JSON.stringify({ failure: error.receipt }));
+    throw error;
   });
 }
 

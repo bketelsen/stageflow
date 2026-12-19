@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Track and withdraw [Frosty batches](examples/frosty/README.md#dispatch-a-batch-from-chat), see PR reviews and recover failed publication from the reviewed commit. A changed draft no longer blocks unrelated tasks. Distinct reviewer and coder models may share a provider.
+- Live reports can use up to twelve bindings. An operator-connected worker can [withdraw a pending external approval](docs/agent-api.md#sessions-and-approvals).
 - [Inspect GitHub from Frosty and Partner](examples/frosty/README.md#inspect-github-from-chat), including Actions logs, issues, PRs, discussions, diffs and revision files. Request a failed-job rerun through Inbox.
 - [Run Frosty’s dispatch and PR review workers on the Host VM](examples/frosty/README.md#run-the-workers-on-the-host-vm) under a separate publisher account. Existing Incus workers keep their current configuration.
 - [Ask Frosty to watch a public GitHub repository](examples/frosty/README.md#ask-frosty-to-watch-repositories) directly in chat. The optional public watch mode collects new repositories anonymously and leaves the delivery roster unchanged.
@@ -40,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hosts can pass `stores.tables` to `createHost`. The kernel exports `TableStore`, its types and `MemoryTableStore`. The conformance package exports `defineTableStoreConformance`. Existing `RunStore` implementations need no changes.
 - The [Frosty sharing example](examples/frosty/) exports a schema without transferring rows and installs with public web chat off. The client reports agent fields it ignores.
 - `read_table` accepts `limit: 0` on a named table for columns only. **Breaking for early `TableStore` implementations** that require a positive limit. `defineTableStoreConformance` now checks that this read returns empty rows and no cursor.
+
+### Fixed
+- Project agents can start chats with lazy MCP tools. A cached tool connects when the agent first uses it.
 
 ### Changed
 - The console's agent conversation page renders replies as markdown (lists, tables, code, links) instead of raw text. Images in a reply appear as links and are not loaded automatically.
