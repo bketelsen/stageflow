@@ -214,10 +214,13 @@ function storageKey(project: string): string {
 describe("live artifact manifest", () => {
   it("rejects a bad manifest with issue paths and accepts a valid one", () => {
     expect(validateLiveManifest(manifest(), "card rows\n").bindings[0]?.id).toBe("rows");
+    const bindings = Array.from({ length: 13 }, (_, i) => ({ ...manifest().bindings[0]!, id: "b_" + i }));
+    expect(validateLiveManifest({ ...manifest(), bindings: bindings.slice(1) }, "card").bindings).toHaveLength(12);
     const cases: Array<{ raw: unknown; program?: string; path: string }> = [
       { raw: [], path: "manifest" },
       { raw: { ...manifest(), format: "" }, path: "manifest.format" },
       { raw: { ...manifest(), library: { name: "", version: "1" } }, path: "manifest.library.name" },
+      { raw: { ...manifest(), bindings }, path: "manifest.bindings" },
       { raw: { ...manifest(), bindings: manifest().bindings.concat(manifest().bindings) }, path: "manifest.bindings[1].id" },
       { raw: { ...manifest(), bindings: [{ id: "Bad", function: "revenue_by_week", args: {} }] }, path: "manifest.bindings[0].id" },
       { raw: { ...manifest(), bindings: [{ id: "rows", function: "Not An Id", args: {} }] }, path: "manifest.bindings[0].function" },

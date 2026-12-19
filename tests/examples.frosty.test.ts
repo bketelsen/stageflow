@@ -169,7 +169,7 @@ it("shares Frosty's evolved schema and refreshes the overview from the destinati
     expect(preview.definition).toEqual({
       id: "frosty", name: "Frosty", instructions: expect.stringContaining("rediscovery"),
       web_chat: { enabled: false },
-      tools: { stageflow: { groups: ["tables", "artifacts.write"] } },
+      tools: { stageflow: { groups: ["tables", "artifacts.write"], tools: ["get_artifact"] } },
     });
 
     const yaml = path.join(bundle, "frosty.agent.yaml");
@@ -1059,7 +1059,8 @@ it.each([
     } else if (stopped) {
       await expect(deliver(approval)).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining(stopped) });
     } else {
-      await expect(deliver(undefined, "local/different")).rejects.toThrow("different provider");
+      await expect(deliver(undefined, "local/test")).rejects.toThrow("different model");
+      expect((await deliver(undefined, "local/different")).plan.review_model).toBe("local/different");
       await expect(deliver(approval, "third/test")).rejects.toThrow("Approval does not match");
       const result = await deliver(approval);
       expect(result.rounds.map((r: { attempts: number }) => r.attempts)).toEqual([2, 1, 1]);
@@ -1141,7 +1142,7 @@ it.each(["direct", "fork"])("publishes the reviewed commit and updates the same 
     }
     return open(input);
   };
-  const { host, target, table, close } = await setup(backend);
+  const { host, target, table, close, share, sample } = await setup(backend);
   const repo = await initTempGitRepo();
   const bin = await mkdtemp(path.join(tmpdir(), "sf-publisher-"));
   const upstream = path.join(bin, "repo.git");
@@ -1263,8 +1264,26 @@ else if (route === 'repos/example/ice/pulls/7') {
     };
     await writeFile(path.join(bin, "view"), JSON.stringify(pr));
     await writeFile(path.join(bin, "retry"), "");
+    const retry = () => promisify(execFile)(process.execPath, ["examples/frosty/operator.mjs", "run", approval], {
+      env: { ...env, FROSTY_HOME: bin },
+    });
+    const workerReceipt = async () => (await table(target, "read_table", { table: "delivery_history" })).rows[0].values;
     if (!fork) {
-      await expect(publish()).rejects.toThrow("CI did not pass: tests");
+      await share("sample", sample);
+      await share("install", sample, target, "local/test");
+      await fetch(host.url + "/api/agents/frosty/enable?project_root=" + encodeURIComponent(target), { method: "POST" });
+      await writeFile(path.join(bin, "incus"), '#!/bin/sh\nshift 8\nexec "$@"\n', { mode: 0o700 });
+      await writeFile(path.join(bin, "operator.json"), JSON.stringify({
+        vm: "test", user: "test", project: target, base: host.url, tokenFile: "/dev/null", sources: bin,
+      }));
+      await writeFile(path.join(bin, "targets.json"), JSON.stringify([{ repo: "example/ice" }]));
+      await mkdir(path.join(bin, "plans"));
+      const saved = path.join(bin, "plans", approval + ".json");
+      await writeFile(saved, JSON.stringify([{ plan, approval }]));
+      await writeFile(saved + ".result", JSON.stringify({ status: "publishing", reviewed_commit: result.reviewed_commit, run_id: result.rounds.at(-1).review }));
+      await expect(retry()).rejects.toThrow("CI did not pass: tests");
+      expect(await workerReceipt()).toMatchObject({ url: "https://github.com/example/ice/pull/7", error: "CI did not pass",
+        status: "inspect publication or CI", run_id: result.rounds.at(-1).review, reviewed_commit: result.reviewed_commit });
       await writeFile(path.join(bin, "pr"), JSON.stringify([pr]));
       await writeFile(path.join(bin, "green"), "");
       await writeFile(path.join(bin, "moved"), "");
@@ -1284,6 +1303,10 @@ else if (route === 'repos/example/ice/pulls/7') {
     expect((await readdir(bin)).includes("ready")).toBe(!fork);
     await writeFile(path.join(bin, "pr"), JSON.stringify([{ ...pr, draft: fork }]));
     expect(await publish()).toMatchObject({ url: "draft-url", draft: fork });
+    if (!fork) {
+      await retry();
+      expect(await workerReceipt()).toMatchObject({ status: "ready for human review", error: "", reviewed_commit: result.reviewed_commit });
+    }
     const replay = await preview();
     expect(replay).toMatchObject({ replay: "needs_verification", base_tip: advanced, candidate: result.reviewed_commit });
     expect((await preview("repeat")).replayed_commit).toBe(replay.replayed_commit);
@@ -1575,13 +1598,21 @@ it("shows the daily review with advisory plans, watch health and local targets w
     ] });
     const key = "agent:frosty/daily";
     const view = await mcpCall(host.url, "get_artifact", { project_root: target, key });
-    expect(view.payload.live.actions.map((a: { type: string }) => a.type)).toEqual(Array(4).fill("message"));
+    expect(view.payload.live.actions.map((a: { type: string }) => a.type)).toEqual(Array(6).fill("message"));
+    await table(target, "write_table", { table: "delivery_requests", rows: [
+      { key: "batch", set: { status: "running", withdraw: true } },
+    ] });
+    await table(target, "write_table", { table: "pr_reviews", rows: [
+      { key: "review", set: { repo: "alpha/demo", number: 54, verdict: "changes_requested" } },
+    ] });
     const result = await mcpCall(host.url, "refresh_artifact", { project_root: target, key });
     expect(result.payload.errors).toEqual([]);
     const values = result.payload.snapshots.map((s: { value: unknown }) => s.value);
     expect(values).toContainEqual(expect.objectContaining({ active: 1, alerts: 1, rows: [expect.objectContaining({ key: "other/demo" })] }));
     expect(JSON.stringify(values)).toContain("Compare before and after");
     expect(JSON.stringify(values)).toContain("make test");
+    expect(values).toContainEqual(expect.objectContaining({ rows: [expect.objectContaining({ key: "batch", withdraw: "true" })] }));
+    expect(values).toContainEqual(expect.objectContaining({ rows: [expect.objectContaining({ number: "54", verdict: "changes_requested" })] }));
   } finally {
     await close();
   }
@@ -1622,14 +1653,22 @@ it("collects private repos only by explicit visibility and keeps cross-owner rea
 
 it.each(["incus", "sudo"])("dispatches only the operator-approved batch and resumes without repeating finished work via %s", async transport => {
   const stages: StageRunInput[] = [];
-  const backend = scriptedFakeAgent([{}, { verdict: "approve" }, {}, { verdict: "approve" }].map(payload => ({
+  const backend = scriptedFakeAgent([{}, { verdict: "approve" }, {}, { verdict: "approve" }, {}, { verdict: "approve" }].map(payload => ({
     type: "emit" as const, envelope: { status: "success", payload, summary: "Fixed README.", artifacts: [] },
   })));
   const open = backend.openStage.bind(backend);
   backend.openStage = input => {
+    const handle = open(input);
+    if (stages.length === 4) {
+      const next = handle.next.bind(handle);
+      handle.next = async () => {
+        await set("delivery_requests", "d", { withdraw: true });
+        return next();
+      };
+    }
     if (stages.length % 2 === 0) writeFileSync(path.join(input.roots.cwd, "README"), "fixed\n");
     stages.push(input);
-    return open(input);
+    return handle;
   };
   const { host, source, target, table, close, sample, share } = await setup(backend);
   const repo = await initTempGitRepo();
@@ -1640,7 +1679,7 @@ it.each(["incus", "sudo"])("dispatches only the operator-approved batch and resu
     env: { ...process.env, FROSTY_HOME: source, PATH: source + ":" + process.env.PATH,
       GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url." + repo.root + ".insteadOf", GIT_CONFIG_VALUE_0: "git@github.com:demo/app.git" },
   });
-  const set = (name: string, key: string, values: Record<string, string>) =>
+  const set = (name: string, key: string, values: Record<string, string | boolean>) =>
     table(target, "write_table", { table: name, rows: [{ key, set: values }] });
   const requests = async () => (await table(target, "read_table", { table: "delivery_requests" })).rows;
   const submit = (key: string) => set("delivery_requests", key, { drafts: "first second", mode: "dry-run", status: "requested" });
@@ -1687,8 +1726,9 @@ it.each(["incus", "sudo"])("dispatches only the operator-approved batch and resu
     await tick();
     await decide((await requests())[1].values.session, "approve");
     await set("delivery_specs", "second", { spec: "Changed." });
-    await expect(tick()).rejects.toThrow(/Plan changed/);
-    expect(stages).toHaveLength(0);
+    await tick();
+    expect(stages).toHaveLength(2);
+    expect((await requests())[1].values.status).toBe("inspect history");
     await submit("c");
     await tick();
     await decide((await requests())[2].values.session, "approve");
@@ -1698,14 +1738,41 @@ it.each(["incus", "sudo"])("dispatches only the operator-approved batch and resu
     await set("delivery_requests", "c", { status: "running" });
     await tick();
     expect(stages).toHaveLength(4);
-    expect((await table(target, "read_table", { table: "delivery_history" })).rows).toMatchObject([
-      { values: { status: "dry run approved" } }, { values: { status: "dry run approved" } },
+    const history = (await table(target, "read_table", { table: "delivery_history" })).rows;
+    expect(history).toHaveLength(3);
+    expect(history).toContainEqual(expect.objectContaining({ values: expect.objectContaining({
+      draft: "first", status: "dry run approved", run_id: stages[1]!.runId,
+    }) }));
+    expect(history).toContainEqual(expect.objectContaining({ values: expect.objectContaining({
+      draft: "second", status: "needs fresh approval", error: expect.stringContaining("resubmit"),
+    }) }));
+    expect(history.filter((row: { values: { status: string } }) => row.values.status === "dry run approved")).toHaveLength(2);
+    await set("delivery_specs", "first", { spec: "One more fix." });
+    await set("delivery_specs", "second", { spec: "Do not start." });
+    await submit("d");
+    await tick();
+    await decide((await requests())[3].values.session, "approve");
+    await tick();
+    expect((await requests())[3].values.status).toBe("withdrawn");
+    expect(stages).toHaveLength(6);
+    await set("delivery_requests", "d", { withdraw: false, status: "retry" });
+    await submit("e");
+    await tick();
+    const pendingSession = (await requests())[4].values.session;
+    await set("delivery_requests", "e", { withdraw: true });
+    await tick();
+    expect((await (await fetch(base + "/sessions/" + pendingSession + scope)).json()).pendingApproval).toBeNull();
+    expect((await fetch(base + "/sessions/" + pendingSession + "/approval/approve" + scope, { method: "POST" })).ok).toBe(false);
+    await tick();
+    expect((await requests()).slice(3)).toMatchObject([
+      { values: { status: "withdrawn" } }, { values: { status: "withdrawn" } },
     ]);
+    expect(stages).toHaveLength(6);
   } finally {
     await repo.cleanup();
     await close();
   }
-}, 60_000);
+}, 90_000);
 
 it("resumes a failed publisher only on explicit retry of the same approved request", async () => {
   const { processRequest } = await import("../examples/frosty/dispatch.mjs");
@@ -1715,7 +1782,7 @@ it("resumes a failed publisher only on explicit retry of the same approved reque
   const values = { mode: plan.mode, drafts: plan.key, status: "requested" };
   let saved: unknown;
   const ops = {
-    project, load: () => saved, save: (_: string, data: unknown) => { saved = data; },
+    project, current: () => values, load: () => saved, save: (_: string, data: unknown) => { saved = data; },
     preview: vi.fn(() => [{ plan, approval: digest(plan) }]),
     ask: vi.fn(({ payload }) => ({ tool: "external:publish_pull_requests", payload, status: "approved", actor: { kind: "operator" } })),
     progress: vi.fn(), run: vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
@@ -1782,7 +1849,7 @@ it("shares an inactive application, activates reports locally and keeps private 
     await save(target, { name: "My Frosty", model: { id: "local/selected" }, tools: { stageflow: { groups: ["tables", "artifacts.schedule", "artifacts.refresh"] } } });
     await app("activate", bundle, target);
     const installed = await agent(target);
-    expect(installed.definition.tools.functions).toHaveLength(9);
+    expect(installed.definition.tools.functions).toHaveLength(11);
     expect(installed.definition.tools.functions.every((fn: { chat: boolean }) => !fn.chat)).toBe(true);
     const query = { project_root: target, key: "agent:frosty/daily" };
     const view = async () => (await mcpCall(host.url, "get_artifact", query)).payload;
@@ -1832,12 +1899,12 @@ it("shares an inactive application, activates reports locally and keeps private 
     const oldTimeout = (await (await fetch(localFn)).json()).definition.timeout_ms;
     await setTimeoutMs(8000);
     await app("activate", next, target, bundle);
-    expect((await agent(target)).definition.tools.functions).toHaveLength(9);
+    expect((await agent(target)).definition.tools.functions).toHaveLength(11);
     await setTimeoutMs(oldTimeout);
     await app("activate", next, target, bundle);
     expect(await view()).toMatchObject(metadata);
     const activated = await agent(target);
-    expect(activated.definition.tools.functions.length).toBe(10);
+    expect(activated.definition.tools.functions.length).toBe(12);
     const edited = await mcpCall(host.url, "get_artifact", { project_root: target, key: "agent:frosty/overview", view: "content" });
     expect(edited.payload.text).toBe("Keep this edit.");
     expect((await table(target, "read_table")).rows).toEqual([{ key: "my-row", values: { status: "deferred" } }]);
@@ -1907,7 +1974,7 @@ echo '{"repo":"demo/app","branch":"'"$branch"'","head":"'"$sha"'","state":"open"
     await writeFile(path.join(source, "targets.json"), JSON.stringify([{ repo: "demo/app", branch: "main" }]));
     await writeFile(path.join(source, "operator.json"), JSON.stringify({
       vm: "test", user: "test", project: target, base: host.url, tokenFile: "/dev/null", sources: source,
-      models: { independent: "review/test" }, prReviewer: "independent", reviewPipeline,
+      models: { independent: "review/test" }, prReviewer: "independent", reviewPipeline, cleanReviewCheckouts: change === "unchanged",
     }));
     await share("sample", sample);
     await share("install", sample, target, "local/test");
@@ -1925,8 +1992,12 @@ echo '{"repo":"demo/app","branch":"'"$branch"'","head":"'"$sha"'","state":"open"
     expect(result.values).toMatchObject({ head, merge_base: base, status, reviewed_ref: "demo/app#54", reviewer: "independent", model: "review/test",
       verdict: "changes_requested", summary: "README:1 misses a step." });
     expect(stages).toHaveLength(1);
-    expect(await git("-C", stages[0]!.roots.cwd, "rev-parse", "HEAD")).toBe(head);
-    expect(await git("-C", stages[0]!.roots.cwd, "remote")).toBe("");
+    if (change === "unchanged") {
+      await expect(readdir(stages[0]!.roots.cwd)).rejects.toMatchObject({ code: "ENOENT" });
+    } else {
+      expect(await git("-C", stages[0]!.roots.cwd, "rev-parse", "HEAD")).toBe(head);
+      expect(await git("-C", stages[0]!.roots.cwd, "remote")).toBe("");
+    }
     expect(await git("-C", path.join(source, "app"), "rev-parse", "HEAD")).toBe(base);
     await table(target, "write_table", { table: "pr_reviews", rows: [{ key: result.key, set: { status: "running" } }] });
     await review();

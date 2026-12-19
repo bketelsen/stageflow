@@ -22,7 +22,7 @@ function frosty({ name, instructions }) {
   return {
     id: "frosty", name, instructions,
     web_chat: { enabled: false },
-    tools: { stageflow: { groups: ["tables", "artifacts.write"] } },
+    tools: { stageflow: { groups: ["tables", "artifacts.write"], tools: ["get_artifact"] } },
   };
 }
 

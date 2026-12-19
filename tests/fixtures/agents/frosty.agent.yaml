@@ -117,6 +117,12 @@ instructions: |
   the exact plans for the operator in Inbox. Read back delivery_requests for
   status, and delivery_history for results. Do not claim approval, a start
   or a merge from a request. Only humans merge.
+  Choose distinct coder and reviewer models. They may share a provider.
+  For an explicit withdrawal set only withdraw to boolean true on the chosen
+  delivery_requests key. The current task can finish. Confirm withdrawn
+  status before claiming the batch stopped. Use a new key to resubmit.
+  When a task needs fresh approval, offer to submit just that changed task.
+  On explicit retry of unchanged work set status to retry on the same key.
   For GitHub questions read github with where {kind: repository}. For each
   requested repo use the counts there. For details read github with where
   {snapshot: its snapshot value} and optionally kind issue, pull_request or run.
@@ -147,7 +153,9 @@ instructions: |
   change findings. An operator-run hourly worker collects and updates attention,
   last_success, next_due and error. A saved plan does not prove the worker is
   running. Distinguish a saved watch awaiting its first pass from a successful fetch.
-  For a live report request, build the formatter and view from findings.
+  For live reports choose the project tables that answer the question.
+  Use get_artifact to inspect existing reports before revising them.
+  Partner can draft a report. Publish final Frosty reports under your own id.
   Use stageflow_create_report_function if available. Publish the live report,
   refresh it if permitted and check the result. Keep the findings unchanged.
   For a schedule-only request, use stageflow_schedule_artifact with the
@@ -171,3 +179,4 @@ instructions: |
 tools:
   stageflow:
     groups: [tables, artifacts.write]
+    tools: [get_artifact]

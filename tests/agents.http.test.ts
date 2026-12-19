@@ -139,6 +139,15 @@ describe("agents HTTP API", () => {
     const next = await call("POST", route, { ...input, requestId: "job2" });
     const denied = await call("POST", agentPath + "/sessions/" + next.body.approval.sessionId + "/approval/deny" + scope);
     expect(denied.body.approval.status).toBe("denied");
+    const withdraw = agentPath + "/external-approvals/withdraw";
+    await call("POST", withdraw + scope, { requestId: input.requestId });
+    expect((await call("POST", route, input)).body.approval.status).toBe("approved");
+    const third = { ...input, requestId: "job3" };
+    await call("POST", route, third);
+    await call("POST", withdraw, { requestId: third.requestId });
+    expect((await call("POST", route, third)).body.approval.status).toBe("pending");
+    await call("POST", withdraw + scope, { requestId: third.requestId });
+    expect((await call("POST", route, third)).body.approval).toMatchObject({ status: "expired", actor: null });
   });
 
   it("serves revision history, diffs and restore", async () => {
