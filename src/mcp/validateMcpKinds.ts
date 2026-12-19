@@ -82,7 +82,7 @@ export async function runValidateKind(deps: McpToolDeps, input: ValidateInput) {
   }
   switch (input.kind) {
     case "catalog":
-      return runValidateCatalog(deps, input.strict);
+      return runValidateCatalog(deps, input.strict, input.project_root);
     case "pipeline":
       return runValidatePipeline(deps, await withDefaultProjectRoot(deps, input, input.pipeline));
     case "task":
@@ -100,11 +100,11 @@ export async function runValidateKind(deps: McpToolDeps, input: ValidateInput) {
   }
 }
 
-async function runValidateCatalog(deps: McpToolDeps, strict?: boolean) {
+async function runValidateCatalog(deps: McpToolDeps, strict?: boolean, projectRoot?: string) {
   try {
     const roots = await validateDep(() => resolveCatalogRoots({ store: deps.store, bootCwd: deps.cwd }));
     const results: ValidationResult[] = [];
-    for (const root of roots) {
+    for (const root of projectRoot === undefined ? roots : [selectCatalogRootForStart(roots, projectRoot)]) {
       try {
         results.push(
           await validateDep(() =>
@@ -115,8 +115,8 @@ async function runValidateCatalog(deps: McpToolDeps, strict?: boolean) {
             }),
           ),
         );
-      } catch {
-        /* skip unreadable root */
+      } catch (err) {
+        if (projectRoot !== undefined) throw err;
       }
     }
     const merged: ValidationResult = {

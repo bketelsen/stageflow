@@ -67,6 +67,10 @@ describe("toolkit registry", () => {
         from_run: expect.anything(),
       }),
     });
+    expect(buildToolkit(deps).find(tool => tool.name === "save_trigger")!.parameters).toMatchObject({
+      properties: { id: { type: "string" }, kind: { enum: ["manual", "schedule", "event"] },
+        schedule: { properties: { cron: { type: "string" } } } },
+    });
     expect(startRun.grantId).toBe("stageflow.start_run");
   });
 

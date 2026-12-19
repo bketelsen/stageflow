@@ -161,8 +161,8 @@ function EditView({ initial, onReload }: { initial: AgentDetail & { definition: 
           </>
         }
         description={
-          agent.stats.active > 0
-            ? `Changes apply to new sessions. ${agent.stats.active} open session${agent.stats.active === 1 ? " keeps" : "s keep"} v${agent.revision} until ${agent.stats.active === 1 ? "it finishes" : "they finish"}.`
+          draft.limits.always_on || saved.limits.always_on
+            ? "Open console chats pick up changes on the next turn. A reply in progress keeps its current settings."
             : "Changes apply to new sessions. Open sessions keep the version they started on."
         }
         actions={

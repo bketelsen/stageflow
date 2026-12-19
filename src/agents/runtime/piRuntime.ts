@@ -74,6 +74,7 @@ export type PiRuntimeOptions = {
   htmlCardsAvailable?: boolean | (() => boolean);
   /** Stageflow's own tools, built lazily because they need Host services that start after the runtime. */
   toolkit?: () => ToolkitTool[];
+  isCatalogRoot?: (owner: OwnerScope, root: string) => Promise<boolean>;
   /** Publishes as this agent. The owner and session source are applied here, not from the model. */
   publishAgentArtifact?: (input: {
     agentId: string;
@@ -436,7 +437,7 @@ async function openPiSession(options: PiRuntimeOptions, input: OpenSessionInput)
 
 type Bound = {
   opened: OpenedSession;
-  definitionKey: string;
+  revision: number | undefined;
   hooks: TurnHooks | undefined;
   mcpServers: string[];
   subAgents: string[];
@@ -462,6 +463,21 @@ function idleReleaseMs(options: PiRuntimeOptions): number {
   if (options.idleReleaseMs !== undefined) return Math.max(0, options.idleReleaseMs);
   const minutes = Number(process.env.STAGEFLOW_AGENT_SESSION_IDLE_MINUTES);
   return process.env.STAGEFLOW_AGENT_SESSION_IDLE_MINUTES !== undefined && Number.isFinite(minutes) && minutes >= 0 ? minutes * 60_000 : DEFAULT_IDLE_RELEASE_MS;
+}
+
+function agentCatalogTool(tool: ToolkitTool, projectRoot: string | undefined, owner: OwnerScope): ToolkitTool {
+  if (!["list_catalog", "validate", "read_pipeline", "write_pipeline", "write_stage", "write_task", "import_task",
+    "start_run", "save_trigger", "get_trigger", "fire_trigger", "publish_channel",
+    "get_function", "save_function", "test_function", "delete_function"].includes(tool.name)) return tool;
+  return {
+    ...tool,
+    description: projectRoot ? tool.description + " Defaults to this conversation’s project." : tool.description,
+    run(args, ctx) {
+      const useDefault = projectRoot !== undefined && args.project_root === undefined && args.from_run === undefined &&
+        !(tool.name === "validate" && ["agent", "eval", "connection_recipient"].includes(String(args.kind)));
+      return runWithOwner(owner, () => tool.run(useDefault ? { ...args, project_root: projectRoot } : args, ctx));
+    },
+  };
 }
 
 export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBackend {
@@ -492,7 +508,12 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
 
   async function ensure(input: CompleteInput): Promise<{ state: Bound; fresh: boolean }> {
     const existing = bound.get(input.sessionId);
-    if (existing) return { state: existing, fresh: false };
+    if (existing) {
+      if (existing.revision === input.revision) return { state: existing, fresh: false };
+      bound.delete(input.sessionId);
+      disarmIdle(existing);
+      await existing.opened.shutdown();
+    }
     const { projectRoot } = input;
     const allowedSubAgents = new Set(
       input.anonymousPublicTools ? (input.anonymousPublicSafeSubAgents ?? []) : (input.consumerSafeSubAgents ?? []),
@@ -539,6 +560,9 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
     const subAgents = [...definition.sub_agents];
     const surfaceOwner = sessionOwner(options.owner);
     const grantedSf = new Set(grantedStageflowTools(definition.tools.stageflow));
+    // An unregistered Host cwd can own agents. Keep the tools' original defaults there.
+    const catalogRoot = grantedSf.size && projectRoot === options.cwd && options.isCatalogRoot &&
+      !(await options.isCatalogRoot(surfaceOwner, projectRoot)) ? undefined : projectRoot;
     const stageflowTools = (options.toolkit?.() ?? [])
       .filter((tool) => grantedSf.has(tool.name) && tool.name !== "save_artifact" && !isOperatorOnlyTool(tool.name))
       .map((tool) => {
@@ -556,7 +580,7 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
         if (tool.name === "delete_artifact") return bindAgentArtifactDelete(tool, definition.id, projectRoot);
         if (tool.name === "refresh_artifact" || tool.name === "schedule_artifact" || tool.name === "create_report_function") return bindAgentArtifactRefresh(tool, definition.id, projectRoot);
         if (tool.name === "get_artifact") return bindAgentArtifactRead(tool, projectRoot, input.anonymousPublicTools ? input.sessionId : undefined);
-        return tool;
+        return agentCatalogTool(tool, catalogRoot, surfaceOwner);
       });
     const budget = new TurnBudget();
     const surface: Surface = {
@@ -594,7 +618,7 @@ export function createPiAgentRuntime(options: PiRuntimeOptions): ConversationBac
     const agentPublishTool: AgentPublishTool | undefined = surface.policy.canPublish ? toPiTool(publishArtifactSpec("agent"), surface) : undefined;
     const presentUiTool = surface.policy.canPresent ? toPiTool(presentUiSpec(surface.policy), surface) : undefined;
     const saveCardTool = surface.policy.canSave ? toPiTool(saveCardSpec("agent"), surface) : undefined;
-    const state: Bound = { opened: undefined as never, definitionKey: definition.id, hooks: undefined, mcpServers, subAgents, functionTools, budget };
+    const state: Bound = { opened: undefined as never, revision: input.revision, hooks: undefined, mcpServers, subAgents, functionTools, budget };
     const context = definition.project_context ? await projectContext(projectRoot) : "";
     let memory: StageMemory | undefined;
     if (definition.memories?.length) {

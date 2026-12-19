@@ -28,6 +28,8 @@ A form beside an **author chat**. Describe the agent; the author fills the form 
 
 ## Agent page (`#/agents/<id>`)
 
+For **Always on**, use **Continue session** to return to the most recent open console conversation. You can also bookmark a specific session URL. Older messages are summarized as the context fills. Saved edits take effect on your next turn, including the model, instructions and permissions. A running reply or pending approval keeps its starting revision. **New session** starts a separate conversation.
+
 Header buttons: **Edit agent**, and **Enable agent** or **Disable agent**.
 
 - **Disable agent** asks first. The agent stops accepting new work: no new sessions, and its web chat page and channel stop answering. A turn already running finishes; a waiting approval can only be denied. Nothing is deleted, and you can enable it again.

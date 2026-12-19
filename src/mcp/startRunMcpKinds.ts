@@ -154,6 +154,17 @@ export async function runStartRun(deps: McpToolDeps, args: unknown, requestSigna
         return textResult({ error: `Failed to read stage file: ${message}` }, true);
       }
     } else {
+      if (project_root !== undefined) {
+        try {
+          const { wireRoot } = await startRunDep(() =>
+            resolveCatalogStartInput({ store, bootCwd: deps.cwd }, project_root),
+          );
+          stageProjectRoot = wireRoot.path;
+        } catch (err) {
+          if (err instanceof CatalogPathError) return textResult(catalogPathErrorBody(err), true);
+          throw err;
+        }
+      }
       stageBody = stage;
     }
     if (typeof stageBody.id !== "string" || !stageBody.id.trim()) {

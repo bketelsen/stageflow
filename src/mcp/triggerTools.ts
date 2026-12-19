@@ -59,13 +59,7 @@ function schemaError(message: string) {
 function findListedTrigger(
   items: TriggerListItem[],
   id: string,
-  projectRoot?: string,
 ): TriggerListItem | { error: string; status: 404 | 409; project_roots?: string[] } {
-  if (projectRoot) {
-    const found = items.find((item) => item.id === id && item.project_root === projectRoot);
-    if (!found) return { error: `Trigger not found: ${id}`, status: 404 };
-    return found;
-  }
   const matches = items.filter((item) => item.id === id);
   if (matches.length === 0) return { error: `Trigger not found: ${id}`, status: 404 };
   if (matches.length > 1) {
@@ -149,14 +143,14 @@ export function registerTriggerTools(server: McpServer, deps: McpToolDeps): void
     "get_trigger",
     {
       description:
-        "List catalog triggers without id, or look up one trigger by id. Unknown ids return not_found, never a list.",
+        "List triggers or get one by id. Scope with project_root.",
       inputSchema: getTriggerFlatSchema,
       annotations: { readOnlyHint: true },
     },
     async (args) => {
       const parsed = getTriggerFlatSchema.safeParse(args);
       if (!parsed.success) return schemaError(parsed.error.issues[0]?.message ?? "Invalid arguments");
-      const items = await triggerDep(() => loadCatalogTriggers({ store, bootCwd: cwd }));
+      const items = await triggerDep(() => loadCatalogTriggers({ store, bootCwd: cwd, projectRootFilter: parsed.data.project_root }));
       if (parsed.data.id === undefined) {
         const triggers = await Promise.all(
           items.map(async (item) => ({
@@ -166,8 +160,7 @@ export function registerTriggerTools(server: McpServer, deps: McpToolDeps): void
         );
         return textResult({ triggers });
       }
-      const { id, project_root } = parsed.data;
-      const found = findListedTrigger(items, id, project_root);
+      const found = findListedTrigger(items, parsed.data.id);
       if ("error" in found) {
         return textResult(
           {
@@ -189,17 +182,17 @@ export function registerTriggerTools(server: McpServer, deps: McpToolDeps): void
     "fire_trigger",
     {
       description:
-        "Fire a catalog trigger by id. Resolves pipeline and task refs and starts a run the same way as start_run. Unknown id is not_found (404). A disabled trigger is 409.",
+        "Start a run from an enabled trigger.",
       inputSchema: z.object({
         id: z.string(),
         project_root: z
           .string()
           .optional()
-          .describe("Catalog project root; required when the same trigger id exists in more than one root"),
+          .describe("Required for duplicate trigger ids"),
         task: fireTriggerTaskFileSchema
           .optional()
           .describe(
-            "Inline TaskFile, required to fire a dynamic-mode trigger (no catalog task) and rejected for a catalog-mode trigger",
+            "Supply only for dynamic triggers without a saved task",
           ),
       }),
     },
@@ -255,7 +248,7 @@ export function registerTriggerTools(server: McpServer, deps: McpToolDeps): void
     "save_trigger",
     {
       description:
-        "Create or update a catalog trigger. mode create writes a new *.trigger.yaml. mode update replaces the definition or changes only enabled.",
+        "Create with directory, id, kind, pipeline id and optional task id. Disabled by default. Update the definition or just id and enabled.",
       inputSchema: saveTriggerFlatSchema,
     },
     async (args) => {

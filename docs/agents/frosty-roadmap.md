@@ -17,6 +17,8 @@ Frosty helps an operator decide what matters across repositories, understand why
 
 ## Work that starts outside Frosty
 
+[General pipeline work](../../examples/frosty/README.md#build-and-run-pipelines) can start in Frosty's ongoing conversation or be delegated to Partner. Keep delivery approval and publication in the worker.
+
 [Review existing PRs and delegate](../../examples/frosty/README.md#review-an-existing-pr) directly. A private review needs no implementation or publication. The reviewer inspects the diff and returns a verdict with evidence. Frosty and Partner can [inspect GitHub directly](../../examples/frosty/README.md#inspect-github-from-chat), diagnose Actions failures, request failed-job reruns and inspect existing reports. Partner can draft a report from the relevant tables for Frosty to publish. Keep flagged issue text in Research. An actual change to a repository still follows the delivery path.
 
 ## Where to resume

@@ -46,6 +46,39 @@ describe("agent chat turns", () => {
     ]);
   });
 
+  it("takes edits between Always on console turns and keeps the transcript and prior turn revisions", async () => {
+    const limits = { always_on: true };
+    const { service, project } = await enabledAgent({ limits, tools: { builtin: ["read"] } });
+    const backend = scriptedBackend(async (messages, ctx) => {
+      if (messages.length === 1) {
+        await service.save(project, "helper", {
+          baseRevision: 2, definition: agentInput("helper", { enabled: true, limits, instructions: "New rules" }),
+        }, { source: "console" });
+      }
+      return (await ctx.tool("read")).ran ? "old tool allowed" : "old tool denied";
+    });
+    const chat = new AgentChatController({ service, backend });
+    const first = await chat.send({ projectRoot: project, agentId: "helper", text: "go" });
+    const second = await chat.send({ projectRoot: project, agentId: "helper", sessionId: first.session.id, text: "again" });
+    expect(second.session).toMatchObject({ id: first.session.id, revision: 3, currentRevisionAtOpen: 2 });
+    expect(second.turns.map(t => t.revision)).toEqual([2, 3]);
+    expect(second.messages.map(m => m.text)).toEqual(["go", "old tool allowed", "again", "old tool denied"]);
+  });
+
+  it("picks up Always on when enabled on an existing console chat and keeps other sources on their own revision", async () => {
+    const { service, project } = await enabledAgent();
+    const open = (source: string) => service.openSession(project, "helper", { source });
+    const chat = await open("console");
+    const other = await open("mcp");
+    await service.save(project, "helper", {
+      baseRevision: 2, definition: agentInput("helper", { enabled: true, limits: { always_on: true }, instructions: "New rules" }),
+    }, { source: "console" });
+    const next = await service.beginTurn(project, chat.id, { text: "hi" });
+    expect(next.definition.instructions).toBe("New rules");
+    expect(next.turn.revision).toBe(3);
+    expect((await service.beginTurn(project, other.id, { text: "hi" })).turn.revision).toBe(2);
+  });
+
   it("stores span bodies only when capture is full, and no spans when capture is off (AE4)", async () => {
     for (const [capture, expectBody, expectSpan] of [
       ["metadata", false, true],

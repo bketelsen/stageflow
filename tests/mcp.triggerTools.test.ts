@@ -90,6 +90,18 @@ describe("MCP trigger tools", () => {
         });
         expect(typeof manual.project_root).toBe("string");
 
+        const other = await initTempGitRepo();
+        try {
+          await seedCatalog(other.root);
+          await store.ensureProject(LOCAL_OWNER, other.root);
+          const scoped = await mcpCall(service.baseUrl, "get_trigger", { project_root: other.root });
+          expect(scoped.payload.triggers).toEqual([expect.objectContaining({ project_root: other.root })]);
+          const invalid = await mcpCall(service.baseUrl, "validate", { kind: "catalog", project_root: "/missing/root" });
+          expect(invalid.isError).toBe(true);
+        } finally {
+          await other.cleanup();
+        }
+
         const shown = await mcpCall(service.baseUrl, "get_trigger", {
           id: "manual-hello-world",
           project_root: manual.project_root,

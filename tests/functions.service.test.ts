@@ -499,6 +499,29 @@ describe("function catalog", () => {
     await expect(service.delete(project, "other")).rejects.toMatchObject({ code: "function.in_use" });
   });
 
+  it("pins new chat functions as an Always on session advances without replacing existing pins", async () => {
+    const { project, service, agents } = await open();
+    const tool = (id: string) => toolDefinition(id, { tool_name: id, capabilities: [] });
+    for (const id of ["first", "second"]) await service.create(project, tool(id), ACTOR);
+    const agent = {
+      id: "helper", name: "Helper", instructions: "Help.", limits: { always_on: true },
+      tools: { functions: [{ id: "first", grants: [] }] },
+    };
+    await agents.create(project, agent, ACTOR);
+    await agents.setEnabled(project, "helper", true, ACTOR);
+    const session = await agents.openSession(project, "helper", { source: "console" });
+    await service.save(project, "first", {
+      baseRevision: 1, definition: { ...tool("first"), tool_description: "Updated description" },
+    }, ACTOR);
+    await agents.save(project, "helper", {
+      baseRevision: session.revision, definition: { ...agent, enabled: true,
+        tools: { functions: [...agent.tools.functions, { id: "second", grants: [] }] } },
+    }, ACTOR);
+    await agents.beginTurn(project, session.id, { text: "continue" });
+    expect((await service.getPin(project, "session", session.id, "first"))?.revision).toBe(1);
+    expect((await service.getPin(project, "session", session.id, "second"))?.revision).toBe(1);
+  });
+
   it("conflicts on a stale base revision and skips an unchanged parse", async () => {
     const { project, service } = await open();
     await service.create(project, verification("score", { bindings: [], capabilities: [] }), ACTOR);

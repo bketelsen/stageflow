@@ -60,6 +60,7 @@ export type StartTurnInput = {
   turnId: string;
   traceId: string;
   revision: number;
+  backend?: AgentSession["backend"];
   rolledFromSessionId?: string;
   allowCarriedHistory: boolean;
   carryLimit: number;
@@ -170,7 +171,7 @@ export interface AgentStorePort {
   getScheduleNextRun(owner: OwnerScope, projectKey: string, agentId: string): Promise<string | undefined>;
   setScheduleNextRun(owner: OwnerScope, projectKey: string, agentId: string, nextRunAt: string): Promise<void>;
 
-  /** Resume a running turn or open a new one, with its user message, in one transaction. */
+  /** Resume unchanged, or atomically start a turn with its message and set the session revision and backend to match. */
   startTurn(owner: OwnerScope, input: StartTurnInput): Promise<StartedTurn>;
   /** Insert a pending approval and park the session on it. */
   recordApprovalWait(owner: OwnerScope, approval: AgentApproval): Promise<void>;

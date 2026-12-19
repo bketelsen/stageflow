@@ -11,7 +11,7 @@ const { positionals, values } = parseArgs({
   options: { "with-overview": { type: "boolean" }, replace: { type: "boolean" } },
 });
 const [action, first, second, model] = positionals;
-const [folder, project] = ["overview", "readers", "daily"].includes(action) ? [second, first] : [first, second];
+const [folder, project] = ["overview", "readers", "daily", "orchestrate"].includes(action) ? [second, first] : [first, second];
 const base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847";
 const token = process.env.STAGEFLOW_CONTROL_TOKEN;
 const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -237,13 +237,49 @@ async function readers() {
   console.log("Attached read_issue to Frosty. Review and enable Frosty Research separately.");
 }
 
+async function orchestrate(partnerModel) {
+  const frosty = await request("agents/frosty");
+  const { agents } = await request("agents");
+  const partner = agents.some(a => a.id === "frosty_partner") ? await request("agents/frosty_partner") : undefined;
+  if (frosty.definition.web_chat.enabled || partner?.definition.web_chat.enabled) {
+    throw new Error("Disable web chat before granting file, shell and pipeline access.");
+  }
+  if (!partner && !partnerModel) throw new Error("Supply PARTNER_MODEL to create Frosty Partner.");
+  const fixture = parse(await readFile(new URL("frosty_partner.agent.yaml", import.meta.url), "utf8"));
+  const union = (previous = [], extra) => [...new Set([...previous, ...extra])];
+  async function grant(current, definition) {
+    const tools = definition.tools ??= {};
+    tools.builtin = union(tools.builtin, ["read", "write", "shell"]);
+    const sf = tools.stageflow ??= {};
+    sf.groups = union(sf.groups, ["discover", "pipelines.author", "runs.read", "runs.control",
+      "runs.cleanup", "gates.read", "triggers", "functions.read", "functions.write", "functions.test"]);
+    if (!current) {
+      await request("agents", { definition });
+      await request("agents/frosty_partner/enable", {});
+    } else if (!isDeepStrictEqual(parse(current.yaml), definition)) {
+      await request("agents/" + definition.id + "/save", { definition, baseRevision: current.agent.revision });
+    }
+  }
+  const assistant = partner ? parse(partner.yaml) : { ...fixture, model: { id: partnerModel } };
+  assistant.instructions = assistant.instructions.replace(
+    /Leave submission of jobs to Frosty and\s+decisions about approval and merging to the operator\./,
+    "Manage pipelines as assigned. Route repository deliveries through Frosty's approval worker. Leave approvals and merges to the operator.",
+  );
+  await grant(partner, assistant);
+  const lead = parse(frosty.yaml);
+  lead.sub_agents = union(lead.sub_agents, ["frosty_partner"]);
+  await grant(frosty, lead);
+  console.log("Granted pipeline tools and local file and shell access. Always on console chats update next turn. Otherwise start a new session.");
+}
+
 async function main() {
-  const counts = { daily: [2], onboard: [3], readers: [2], sample: [2], inspect: [2], export: [3], install: [3, 4], overview: [2, 3], activate: [3] };
+  const counts = { orchestrate: [2, 3], daily: [2], onboard: [3], readers: [2], sample: [2], inspect: [2], export: [3], install: [3, 4], overview: [2, 3], activate: [3] };
   if (!Object.hasOwn(counts, action) || !counts[action].includes(positionals.length) ||
       positionals.some((value) => !value.trim()) || (values["with-overview"] && action !== "export") ||
       (values.replace && action !== "activate" && action !== "overview" && action !== "daily")) {
-    throw new Error("Use sample DIR, readers PROJECT, daily PROJECT [--replace], onboard FILE PROJECT, inspect DIR, export DIR PROJECT [--with-overview], install DIR PROJECT [MODEL], activate DIR PROJECT [--replace] or overview PROJECT [--replace].");
+    throw new Error("Use sample DIR, orchestrate PROJECT [PARTNER_MODEL], readers PROJECT, daily PROJECT [--replace], onboard FILE PROJECT, inspect DIR, export DIR PROJECT [--with-overview], install DIR PROJECT [MODEL], activate DIR PROJECT [--replace] or overview PROJECT [--replace].");
   }
+  if (action === "orchestrate") return orchestrate(second);
   if (action === "readers") return readers();
   if (action === "sample") {
     const fixture = new URL("../../tests/fixtures/agents/frosty.agent.yaml", import.meta.url);

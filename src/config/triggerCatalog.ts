@@ -85,14 +85,16 @@ async function triggersInRoot(root: CatalogRoot): Promise<CatalogTriggerMatch[]>
 }
 
 export async function listCatalogTriggerMatches(
-  options: ResolveCatalogRootsOptions & { sourceRootsOnly?: boolean },
+  options: ResolveCatalogRootsOptions & { sourceRootsOnly?: boolean; projectRootFilter?: string },
 ): Promise<CatalogTriggerMatch[]> {
   const roots = await resolveCatalogRoots(options);
+  const filter = options.projectRootFilter === undefined ? undefined : findCatalogRoot(roots, options.projectRootFilter);
   const selected = options.sourceRootsOnly
     ? roots.filter((r) => r.kind !== "seeded")
     : roots;
   const matches: CatalogTriggerMatch[] = [];
   for (const root of selected) {
+    if (options.projectRootFilter !== undefined && root !== filter) continue;
     matches.push(...(await triggersInRoot(root)));
   }
   return matches;
@@ -160,7 +162,7 @@ export async function findCatalogTrigger(
 
 /** Catalog-authoritative trigger list across all roots, overlaid with store fire state. */
 export async function loadCatalogTriggers(
-  options: ResolveCatalogRootsOptions,
+  options: ResolveCatalogRootsOptions & { projectRootFilter?: string },
 ): Promise<TriggerListItem[]> {
   const matches = await listCatalogTriggerMatches(options);
   const store = options.store;

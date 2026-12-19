@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Always on console conversations follow the latest agent revision on each new turn, keeping the transcript and prior turn history. **Breaking for custom agent stores** — `AgentStorePort.startTurn` must atomically record the new revision and supplied backend on the session when starting a turn, preserving both on resume.
+- Always on agents offer **Continue session** for the most recent open console chat, including after an agent edit.
+- Frosty and Partner can opt into pipeline authoring and run management together. Project agents default catalog actions to their conversation's project. Trigger listings, catalog validation and inline stage runs honor the selected project.
 - Frosty verifies the original task checksum when the Host masks a long draft key in an exported run. A masked key no longer blocks an approved delivery.
 - [Frosty’s publisher attaches screenshot evidence](examples/frosty/README.md#publish-screenshot-evidence) and can recover an exhausted delivery with an independent review of the same commit. Upload retries consume no coding attempts.
 - Track and withdraw [Frosty batches](examples/frosty/README.md#dispatch-a-batch-from-chat), see PR reviews and recover failed publication from the reviewed commit. A changed draft no longer blocks unrelated tasks. Distinct reviewer and coder models may share a provider.

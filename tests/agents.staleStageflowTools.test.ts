@@ -107,6 +107,27 @@ describe("stale Stageflow tool names", () => {
     });
   });
 
+  it("keeps an Always on console chat open when a revision needs repair", async () => {
+    const fixture = await setup();
+    const { service, project } = fixture;
+    await service.create(project, agentInput("helper", { limits: { always_on: true } }), { source: "console" });
+    await service.setEnabled(project, "helper", true, { source: "console" });
+    const session = await service.openSession(project, "helper", { source: "console" });
+    await patchRevision(fixture, "helper", session.revision, definition => ({
+      ...definition, approvals: { ...definition.approvals, ask_first: ["stageflow.enable_agent"] },
+    }));
+    await expect(service.beginTurn(project, session.id, { text: "hi" })).rejects.toMatchObject({
+      code: "agent.stale_stageflow_tools",
+    });
+    expect((await service.getSession(project, session.id)).session.status).toBe("open");
+    await service.save(project, "helper", {
+      baseRevision: session.revision,
+      definition: agentInput("helper", { enabled: true, limits: { always_on: true }, instructions: "Repaired" }),
+    }, { source: "console" });
+    const next = await service.beginTurn(project, session.id, { text: "continue" });
+    expect(next.definition.instructions).toBe("Repaired");
+  });
+
   it("shows stale tool issues on the agent list entry", async () => {
     const { service, project, writeAgentFile } = await setup();
     await service.create(project, agentInput("helper", { tools: { stageflow: { tools: ["get_run"] } } }), { source: "console" });

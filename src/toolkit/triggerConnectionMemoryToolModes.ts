@@ -80,6 +80,10 @@ const saveTriggerEnabledOnly = z
 export const saveTriggerFlatSchema = z
   .object({
     mode: z.enum(["create", "update"]),
+    ...z.object(saveTriggerCreateBase).partial().shape,
+    kind: z.enum(["manual", "schedule", "event"]).optional(),
+    schedule: triggerScheduleSchema.optional(),
+    event: triggerEventSchema.optional(),
   })
   .passthrough()
   .superRefine((value, ctx) => {

@@ -26,6 +26,7 @@ export type TurnHooks = {
 
 export type CompleteInput = {
   sessionId: string;
+  revision?: number;
   projectRoot: string;
   definition: AgentDefinition;
   /** Prior transcript followed by the new user message. */

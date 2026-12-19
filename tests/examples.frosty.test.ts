@@ -77,6 +77,38 @@ async function setup(backend = scriptedFakeAgent([])) {
   return { host, source, target, bundle, sample, share, agent, table, close };
 }
 
+it("opts both private agents into pipeline work without changing local models or granting human decisions", async () => {
+  const { host, target, sample, share, agent, close } = await setup();
+  try {
+    await share("sample", sample);
+    await share("install", sample, target, "local/lead");
+    const partner = async () => (await fetch(host.url + "/api/agents/frosty_partner?project_root=" + encodeURIComponent(target))).json();
+    expect(grantedToolIds((await agent(target)).definition).has("stageflow.start_run")).toBe(false);
+    await share("orchestrate", target, "local/partner");
+    const lead = await agent(target);
+    const helper = await partner();
+    expect(lead.definition.sub_agents).toContain("frosty_partner");
+    expect(lead.agent.enabled).toBe(false);
+    expect(helper.agent.enabled).toBe(true);
+    for (const { definition } of [lead, helper]) {
+      expect(definition.web_chat.enabled).toBe(false);
+      const ids = [...grantedToolIds(definition)];
+      expect(ids).toEqual(expect.arrayContaining(["stageflow.write_pipeline", "stageflow.write_task", "stageflow.start_run",
+        "stageflow.stage_action", "stageflow.save_trigger", "stageflow.cancel_run", "stageflow.get_run"]));
+      expect(ids).not.toContain("stageflow.answer_gate");
+      expect(ids).not.toContain("stageflow.decide_agent_action");
+      expect(definition.tools.builtin).toEqual(expect.arrayContaining(["read", "write", "shell"]));
+    }
+    await share("orchestrate", target, "local/ignored");
+    expect((await agent(target)).agent.revision).toBe(lead.agent.revision);
+    expect((await partner()).agent.revision).toBe(helper.agent.revision);
+    expect(helper.definition.model.id).toBe("local/partner");
+    expect(lead.definition.model.id).toBe("local/lead");
+  } finally {
+    await close();
+  }
+});
+
 it("imports scoped portfolio evidence once and keeps later edits, watches and other projects separate", async () => {
   const { host, source, target, table, close } = await setup();
   try {

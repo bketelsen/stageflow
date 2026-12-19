@@ -221,6 +221,16 @@ For each explicit request Frosty writes a new `pr_reviews` key with `repo`, nume
 
 ### Delegate other assignments
 
+#### Build and run pipelines
+
+For a trusted private project, run `node examples/frosty/share.mjs orchestrate PROJECT [PARTNER_MODEL]` from this checkout. Supply a configured model to create and enable a missing Partner. The command adds Partner to Frosty and gives both agents catalog discovery, authoring, function editing and testing, run control and cleanup (including deletion), gate inspection, triggers, files and shell. Shell commands still ask first. Disable web chat on both agents before opting in. Review local instructions and use this only where both agents can be trusted to run code.
+
+Existing models, grants, enablement, approvals and session limits stay local. An Always on console session picks up new permissions on the next turn. Otherwise start a new session. Each delegation picks up Partner's current revision. Select **Always on** and use **Continue session** or bookmark the session for one ongoing conversation.
+
+Include the directories you use in the project's `stageflow.yaml`, for example `catalog: { pipelines: [pipelines], tasks: [tasks], triggers: [triggers] }`. Try “Have Partner build a two-stage briefing and fact-check pipeline. Validate it, run it on this paragraph and show me both stages. Save a weekly trigger but leave it disabled.” One-off tasks can run inline. Ask for status, evidence, fixes, retries or cancellation by run ID. Ordinary runs need no delivery request. For repository deliveries keep using the dispatch worker, exact plan approval, independent review and human merge.
+
+#### Other delegation options
+
 Create [Frosty Partner](frosty_partner.agent.yaml) in the same project, choose a local model, enable it and add `sub_agents: [frosty_partner]` to Frosty. Start a new chat. Try “Have your partner compare the run evidence with the milestone, read only” or “Delegate drafting those two specs and show me what was saved.” The [sub-agent](../../docs/agent-runtime.md#sub-agents) uses its own grants. It can work with tables, runs and reports. Give both agents the individual `get_artifact` tool to inspect reports. Choose relevant project tables for each question. Ask Partner for a draft when Frosty will own the final report. For cached issue evidence, copy Frosty’s `read_issue` attachment with only its cleared directory grant to Partner after installing the readers. Pass issue URLs, snapshot and slot when delegating. Both can also use the live GitHub tools above. Table access includes the request queues. Keep the separate Research agent for issues that need isolated reading.
 
 ## Dispatch a batch from chat

@@ -131,6 +131,47 @@ describe("Pi agent runtime", () => {
     expect(opened[0]!.stageflowTools?.map((t) => t.name)).toEqual(["get_run", "read_table"]);
   });
 
+  it("defaults catalog actions to the session project, preserving explicit targets and reruns", async () => {
+    const run = vi.fn(async () => ({ ok: true, text: "ok" }));
+    const { open, opened } = fakeOpen(async (emit) => emit(assistantEnd));
+    const names = ["start_run", "validate", "write_pipeline", "write_task", "save_trigger", "get_trigger", "list_catalog"];
+    const runtime = createPiAgentRuntime({
+      owner: LOCAL_OWNER, cwd: "/host", agentDir: "/a", openSession: open,
+      isCatalogRoot: async (_, root) => root !== "/host",
+      toolkit: () => names.map(name => ({
+        name, grantId: `stageflow.${name}`, groups: ["discover"], toolset: "core", risk: "write",
+        description: name, parameters: {}, run,
+      })),
+    });
+    const signal = new AbortController().signal;
+    await runtime.complete({
+      sessionId: "s1", projectRoot: "/project", signal, onDelta: () => undefined, hooks: hooks(),
+      definition: definition({ tools: { stageflow: { tools: names } } }),
+      messages: [{ role: "user", text: "go" }],
+    });
+    const tools = opened[0]!.stageflowTools!;
+    expect(tools.map(t => t.name)).toEqual(names);
+    for (const tool of tools) {
+      await tool.run({}, { signal });
+      expect(run).toHaveBeenLastCalledWith({ project_root: "/project" }, { signal });
+      await tool.run({ project_root: "workspace" }, { signal });
+      expect(run).toHaveBeenLastCalledWith({ project_root: "workspace" }, { signal });
+    }
+    await tools[0]!.run({ from_run: "previous" }, { signal });
+    expect(run).toHaveBeenLastCalledWith({ from_run: "previous" }, { signal });
+    await runtime.complete({
+      sessionId: "s2", projectRoot: "/host", signal, onDelta: () => undefined, hooks: hooks(),
+      definition: definition({ tools: { stageflow: { tools: names } } }),
+      messages: [{ role: "user", text: "go" }],
+    });
+    const inline = { stage: { id: "check" } };
+    await opened[1]!.stageflowTools![0]!.run(inline, { signal });
+    expect(run).toHaveBeenLastCalledWith(inline, { signal });
+    await opened[1]!.stageflowTools!.find(t => t.name === "list_catalog")!.run({ kind: "pipelines" }, { signal });
+    expect(run).toHaveBeenLastCalledWith({ kind: "pipelines" }, { signal });
+    await runtime.dispose?.();
+  });
+
   it("pins both table tools to the session project", async () => {
     const run = vi.fn(async () => ({ ok: true, text: "ok" }));
     const { open, opened } = fakeOpen(async (emit) => emit(assistantEnd));
@@ -252,6 +293,21 @@ describe("Pi agent runtime", () => {
     expect(fake.prompts[0]).toContain("user: one");
     expect(fake.prompts[0]).toContain("assistant: r1");
     expect(fake.prompts[1]).toBe("three");
+  });
+
+  it("reopens Pi with new instructions and prior messages when the agent revision changes", async () => {
+    const fake = fakeOpen(async emit => emit(assistantEnd));
+    const runtime = createPiAgentRuntime({ owner: LOCAL_OWNER, cwd: "/p", agentDir: "/a", openSession: fake.open });
+    const base = { sessionId: "s", projectRoot: "/p", signal: new AbortController().signal, onDelta: () => undefined, hooks: hooks() };
+    const first = { role: "user" as const, text: "one" };
+    await runtime.complete({ ...base, revision: 2, definition: definition(), messages: [first] });
+    await runtime.complete({ ...base, revision: 3, definition: definition({ instructions: "New rules" }),
+      messages: [first, { role: "assistant", text: "hi" }, { role: "user", text: "two" }] });
+    expect(fake.opened).toHaveLength(2);
+    expect(fake.opened[1]!.definition.instructions).toBe("New rules");
+    expect(fake.prompts[1]).toContain("user: one");
+    expect(fake.prompts[1]).toContain("assistant: hi");
+    await runtime.dispose?.();
   });
 
   it("blocks writes to agent definitions and Stageflow state, and defers other calls to the turn gate", async () => {

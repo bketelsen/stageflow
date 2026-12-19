@@ -6,9 +6,9 @@ What the Host does when someone messages an agent, and what each setting in the 
 
 One message from a person (or a schedule, a channel or another agent) is one **turn**:
 
-1. **Open a session** if the message does not name one. The session records where it came from (`console`, `cli`, `mcp`, `web`, `schedule`, `agent`, or a channel provider) and is **pinned to the agent's current revision**. Later edits reach new sessions only.
+1. **Open a session** if the message does not name one. The session records where it came from (`console`, `cli`, `mcp`, `web`, `schedule`, `agent`, or a channel provider) and the starting revision. **Always on console chats** take the latest saved revision for each new turn. Other sessions keep their starting revision.
 2. **Begin the turn.** Refused if the agent is disabled or archived (`agent.disabled`, `agent.archived`), if the session already has a turn running or waiting (`agent.session_busy`, 409), or if a [limit](#limits) has been reached (`agent.limit_reached`, 409).
-3. **Run the model** in a Pi model session on the pinned revision, with the granted tools. Every tool call passes the [gate](#the-gate) first.
+3. **Run the model** in a Pi model session on the selected revision, with the granted tools. Every tool call passes the [gate](#the-gate) first.
 4. **Check the reply** against the guardrails, then store it, with the turn's tokens and cost.
 5. **Score** the reply if `evals.groundedness` is on, and push the turn to the OTLP collector if `observability.otlp` is on.
 
@@ -45,6 +45,8 @@ An agent can use any server defined in the project `.mcp.json` **or saved from t
 `${NAME}` placeholders in a server's config are filled from the secrets saved in the console, and from Host environment variables only if their names are listed in `STAGEFLOW_MCP_ENV_ALLOW`. A console secret wins over a Host variable of the same name. The full rules are in [MCP](mcp.md); the host-side files are in [Data directory](data-directory.md).
 
 ### Stageflow tools
+
+When a project agent lists or edits catalog files, validates pipelines, starts runs, works with functions or manages triggers, an omitted `project_root` defaults to the conversation's project. Register the project or use the workspace for catalog work. An explicit project selection still works. Reruns use the original run. Table tools remain bound to the conversation's project.
 
 An agent can be given Stageflow's own tools (the ones in [MCP tools](mcp.md#tools)), whole groups or one at a time. Each tool has a group and a risk (`read`, `write`, `destructive`, `external`). Host MCP `tools/list` maps that same risk to wire annotations; see [Tool list shape](mcp.md#tool-list-shape).
 
@@ -131,7 +133,7 @@ Each decision also appears in the trace as an `approval <tool>` span with its ou
 
 ## Limits
 
-Limits are read from the session's pinned revision and checked **when a turn starts**; a turn already running is not cut short.
+Stageflow checks limits when a turn starts. Editing instructions, model, tools or approvals leaves an active turn and its pending approvals on their original revision. In an Always on console conversation the next turn takes the latest saved configuration. Enabling or clearing Always on also takes effect on the next console turn. Turning it off restores the normal turn and idle limits. The session ID, transcript, spend and each turn's revision remain in history. On a revision change Pi reopens with the recent conversation that fits the history budget, as it does after a restart.
 
 | Limit | Refuses a new turn when |
 |-------|--------------------------|

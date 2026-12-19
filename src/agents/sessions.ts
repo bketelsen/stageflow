@@ -499,6 +499,7 @@ export class AgentConversation {
       const senderFact = channelSenderFact(active.session);
       result = await backend.complete({
         sessionId,
+        revision: turn.revision,
         projectRoot: input.projectRoot,
         definition,
         messages: [...fitHistory(transcript.slice(0, -1), definition.limits.long_context), transcript.at(-1)!],
