@@ -101,7 +101,9 @@ export async function readAgentPublishPath(
   if (typeof rawPath !== "string" || rawPath.length === 0 || path.isAbsolute(rawPath)) denyPath();
   if (rawPath.split(/[/\\]/).some((segment) => segment === "" || segment === "." || segment === "..")) denyPath();
   const resolved = path.resolve(projectRoot, rawPath);
-  if (isWritePathForbidden(projectRoot, stageflowHome, resolved)) denyPath();
+  const blocked = (file: string) => path.relative(projectRoot, file).split(path.sep)[0]?.toLowerCase() === ".sf-private" ||
+    isWritePathForbidden(projectRoot, stageflowHome, file);
+  if (blocked(resolved)) denyPath();
   const presence = await inspectArtifactUnderRoot(projectRoot, rawPath);
   if (presence.file_type === "symlink") denyPath();
   if (presence.file_type === "missing") {
@@ -110,7 +112,7 @@ export async function readAgentPublishPath(
     ]);
   }
   if (presence.file_type !== "file" || presence.absolutePath === undefined) denyPath();
-  if (isWritePathForbidden(projectRoot, stageflowHome, presence.absolutePath)) denyPath();
+  if (blocked(presence.absolutePath)) denyPath();
   if ((presence.size_bytes ?? 0) > STATIC_CONTENT_MAX_BYTES) {
     throw new ArtifactPublishError(
       413,

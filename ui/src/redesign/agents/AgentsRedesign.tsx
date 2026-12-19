@@ -14,12 +14,14 @@ export function AgentsRedesign({
   sessionId,
   runId,
   authorSessionId,
+  draft,
   screen,
 }: {
   agentId?: string;
   sessionId?: string;
   runId?: string;
   authorSessionId?: string;
+  draft?: string;
   screen: AgentsScreen;
 }) {
   if (screen === "create") {
@@ -30,7 +32,7 @@ export function AgentsRedesign({
   }
   if (screen === "edit") return <AgentEditPage key={agentId} agentId={agentId} />;
   if (screen === "session" && sessionId) {
-    return <AgentSessionPage key={`${agentId}:${sessionId}`} agentId={agentId} sessionId={sessionId} />;
+    return <AgentSessionPage key={JSON.stringify([agentId, sessionId, draft])} draft={draft} agentId={agentId} sessionId={sessionId} />;
   }
   if (screen === "run" && sessionId && runId) {
     return <AgentRunPage key={`${agentId}:${sessionId}:${runId}`} agentId={agentId} sessionId={sessionId} runId={runId} />;

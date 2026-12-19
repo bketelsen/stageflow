@@ -100,6 +100,20 @@ describe("artifact detail", () => {
     expect(artifactDetailMeta(record()).chat).toBeUndefined();
   });
 
+  it("offers editable message drafts for the current project without executing tools", () => {
+    const meta = artifactDetailMeta(record({ owner: { kind: "agent", agent: "frosty" }, kind: "live.declarative" }));
+    const html = renderToStaticMarkup(createElement(ArtifactDetailView, {
+      meta, preview: null, onBack: () => {}, live: { status: "fresh", actions: [
+        { id: "plan", type: "message", label: "Plan week", template: "What next?" },
+        { id: "tool", type: "tool", label: "Publish now", template: "Publish" },
+        { id: "fill", type: "message", label: "Pick one", template: "Pick {{item}}" },
+      ] },
+    }));
+    expect(html).toContain("#/agents/frosty/sessions/new?draft=What+next%3F&amp;project_root=examples");
+    expect(html).not.toContain("Publish now");
+    expect(html).not.toContain("Pick one");
+  });
+
   it("keeps the side panel when the file is expired", () => {
     const expired = record({
       status: "expired",

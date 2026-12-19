@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { readFile } from "node:fs/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { cacheIssues, clearIssues } from "./issues.mjs";
 import { runWatches } from "./watch.mjs";
@@ -12,9 +13,9 @@ const columns = {
   issues: "number", pull_requests: "number", runs: "number", failed_workflows: "number", more_open: "boolean", more_runs: "boolean",
 };
 
-async function page(endpoint) {
+async function page(endpoint, githubToken) {
   const response = await fetch("https://api.github.com/repos/" + endpoint, {
-    method: "GET", headers: { "User-Agent": "stageflow-frosty" },
+    method: "GET", headers: { "User-Agent": "stageflow-frosty", ...(githubToken ? { Authorization: "Bearer " + githubToken } : {}) },
     redirect: "error", signal: AbortSignal.timeout(20_000),
   });
   if (!response.ok) throw new Error(`GitHub GET ${endpoint} returned ${response.status}. Check the repository and public API rate limit.`);
@@ -38,19 +39,22 @@ const topics = [
 ];
 function hints(title, repo, inventory) {
   const text = " " + (title ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ";
-  const matches = term => text.includes(" " + term.replace(/[._-]+/g, " ") + " ");
+  const matches = term => text.includes(" " + term.replace(/[^a-z0-9]+/g, " ") + " ");
   return {
-    mentions: inventory.filter(name => name !== repo && matches(name.slice("frostyard/".length))).slice(0, 5).join(", "),
+    mentions: inventory.filter(name => name !== repo && matches(name.split("/")[0] === repo.split("/")[0] ? name.split("/")[1] : name)).slice(0, 5).join(", "),
     topics: topics.filter(matches).join(", "),
   };
 }
 
-async function snapshot(repo, previous, inventory, screening) {
-  const { data } = await page(repo);
-  if (data.private !== false || data.full_name.toLowerCase() !== repo) throw new Error("Expected a public Frostyard repository.");
+async function snapshot(repo, previous, inventory, screening, github) {
+  const get = endpoint => page(endpoint, github?.token);
+  const { data } = await get(repo);
+  if (data.full_name.toLowerCase() !== repo || data.private !== (github?.privateRepos?.has(repo) ?? false)) {
+    throw new Error("Repository name or visibility changed. Review the collection list.");
+  }
   const branch = data.default_branch;
-  const open = await page(repo + "/issues?state=open&sort=updated&direction=desc&per_page=100");
-  const runs = await page(repo + "/actions/runs?per_page=10&branch=" + encodeURIComponent(branch));
+  const open = await get(repo + "/issues?state=open&sort=updated&direction=desc&per_page=100");
+  const runs = await get(repo + "/actions/runs?per_page=10&branch=" + encodeURIComponent(branch));
   const pulls = open.data.filter((item) => item.pull_request).length;
   const shared = { repo, snapshot: randomUUID(), observed_at: new Date().toISOString() };
   const row = (item, fields) => ({ ...shared, url: item.html_url, updated_at: item.updated_at, ...fields });
@@ -61,7 +65,7 @@ async function snapshot(repo, previous, inventory, screening) {
     more_open: open.more, more_runs: runs.more,
   });
   // Keep contributor prose out of shared tables, including when the local cache is enabled.
-  const results = screening ? await cacheIssues(screening.project, repo, shared.snapshot, open.data, screening.key) : [];
+  const results = screening ? await (screening.cache ?? cacheIssues)(screening.project, repo, shared.snapshot, open.data, screening.key) : [];
   const details = [
     ...open.data.map((item, slot) => row(item, {
       screening: results[slot] ?? "",
@@ -83,9 +87,10 @@ async function snapshot(repo, previous, inventory, screening) {
   return rows;
 }
 
-export async function collect(project, names, base, token, due = false, screening) {
-  if (!project || !names.length || names.some((name) => !/^[a-z0-9_.-]+$/i.test(name) || name === "." || name === "..")) {
-    throw new Error("Use github.mjs [--due] [--screen-issues] PROJECT REPO [REPO ...] with short repository names under frostyard.");
+export async function collect(project, names, base, token, due = false, screening, github) {
+  const full = names.map(name => (name.includes("/") ? name : "frostyard/" + name).toLowerCase());
+  if (!project || !names.length || full.some(name => !/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]{1,100}$/.test(name) || /\/\.{1,2}$/.test(name))) {
+    throw new Error("Use github.mjs [--due] [--screen-issues] PROJECT REPO [REPO ...] with short repository names under frostyard or full owner/name.");
   }
   const client = new Client({ name: "frosty-github", version: "1" });
   async function call(name, args) {
@@ -133,11 +138,11 @@ export async function collect(project, names, base, token, due = false, screenin
       return records;
     }
     const previous = await read("github", { kind: "repository" });
-    const repositories = new Set(names.map((name) => "frostyard/" + name.toLowerCase()));
+    const repositories = new Set(full);
     let inventory;
     async function refresh(key) {
-      inventory ??= [...(await read("repositories")).keys()].filter(name => /^frostyard\/[a-z0-9_.-]{1,100}$/.test(name));
-      const rows = await snapshot(key, previous.get(key), inventory, screening && { project, key: screening.key });
+      inventory ??= [...(await read("repositories")).keys()].filter(name => /^[a-z0-9-]+\/[a-z0-9_.-]{1,100}$/.test(name));
+      const rows = await snapshot(key, previous.get(key), inventory, screening && { project, ...screening }, github);
       if (!screening) await clearIssues(project, key);
       await call("write_table", { table: "github", columns, rows });
       const { repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs } = rows[0].set;
@@ -151,11 +156,22 @@ export async function collect(project, names, base, token, due = false, screenin
   }
 }
 
-if (isMain(import.meta)) {
+async function main() {
   const due = process.argv[2] === "--due";
   const args = process.argv.slice(due ? 3 : 2);
-  const cache = args[0] === "--screen-issues";
-  const [project, ...names] = args.slice(cache ? 1 : 0);
-  collect(project, names, process.env.STAGEFLOW_URL || "http://127.0.0.1:3847", process.env.STAGEFLOW_CONTROL_TOKEN, due, cache ? { key: process.env.TYPESAFE_API_KEY } : undefined)
-    .catch((error) => { console.error(error.message); process.exitCode = 1; });
+  const screen = args[0] === "--screen-issues";
+  const [project, ...names] = args.slice(screen ? 1 : 0);
+  let github;
+  if (names[0] === "--targets") {
+    if (names.length !== 2) throw Error("Supply one local targets file.");
+    const list = JSON.parse(await readFile(names[1], "utf8"));
+    names.splice(0, 2, ...list.map(r => r.repo));
+    github = { token: process.env.FROSTY_GITHUB_TOKEN, privateRepos: new Set(list.filter(r => r.private === true).map(r => r.repo.toLowerCase())) };
+  }
+  await collect(project, names, process.env.STAGEFLOW_URL || "http://127.0.0.1:3847", process.env.STAGEFLOW_CONTROL_TOKEN,
+    due, screen ? { key: process.env.TYPESAFE_API_KEY } : undefined, github);
+}
+
+if (isMain(import.meta)) {
+  main().catch((error) => { console.error(error.message); process.exitCode = 1; });
 }

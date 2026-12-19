@@ -314,6 +314,10 @@ describe("agent routes", () => {
   it("restores the agent project from every navigation target with no previous scope", () => {
     const root = "/repo/second #2 & demo";
     syncSurfaceScope(`#${agentSessionPath("frosty", "new", root)}`);
+    expect(parseHash("#/agents/frosty/sessions/new?draft=Open+%23a%3F&project_root=example")).toEqual({
+      name: "agentSession", agentId: "frosty", sessionId: "new", draft: "Open #a?",
+    });
+    expect(parseHash("#/agents/frosty/sessions/s1?draft=ignored")).toEqual({ name: "agentSession", agentId: "frosty", sessionId: "s1" });
     const draft = agentCreatePath({ session: "draft&1" });
     const run = agentRunPath("frosty", "s/1", "3");
     expect(parseHash(`#${draft}`)).toEqual({ name: "agentCreate", authorSessionId: "draft&1" });
