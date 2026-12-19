@@ -69,11 +69,11 @@ Saves from these routes are recorded as revision source `console`.
 
 Use the destination Host’s `project_root` query parameter on all three routes. They use the request owner and project table store. See the [Frosty example](../examples/frosty/README.md#package-and-update-frosty) for report activation and schedules.
 
-| POST route under `/api/agents/:id/application/` | Body | Result |
+| Method and path | Body | Result |
 | --- | --- | --- |
-| `export` | `{ tables: ["findings"] }` | `{ manifest, sha256 }` containing only `format: "stageflow.application/v1"`, `agent: { id, name, instructions }` and `tables` mapping each named table to its column types |
-| `preview` | `{ application, previous? }`, each the complete export result | `{ create, updates, kept, conflicts, additions }` with proposed field values and new columns. No installation. |
-| `apply` | Same as preview | Recompute and apply the plan, returning it. Existing rows, columns, permissions and configuration stay local. |
+| `POST /api/agents/:id/application/export` | `{ tables: ["findings"] }` | `{ manifest, sha256 }` containing only `format: "stageflow.application/v1"`, `agent: { id, name, instructions }` and `tables` mapping each named table to its column types |
+| `POST /api/agents/:id/application/preview` | `{ application, previous? }`, each the complete export result | `{ create, updates, kept, conflicts, additions }` with proposed field values and new columns. No installation. |
+| `POST /api/agents/:id/application/apply` | Same as preview | Recompute and apply the plan, returning it. Existing rows, columns, permissions and configuration stay local. |
 
 The Host validates both exports, including the route id and SHA-256 over the compact JSON manifest as exported. Keep the original field order. Additional manifest fields, unknown column types, checksum failures and incompatible type changes return `422 agent.invalid`. This checks integrity only. Review the source and instructions separately.
 
