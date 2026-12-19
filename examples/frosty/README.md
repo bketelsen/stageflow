@@ -175,7 +175,7 @@ Leave the publisher running. It reads required check names from the base branch�
 
 The publisher checks the open PR’s branch and commit again before requesting review. Failures, cancellations, two minutes without active matching checks, or a 45-minute wait leave the draft for inspection. Each GitHub CLI call has a 30-second timeout. After a timeout or GitHub error, check the PR and repeat the same command to resume.
 
-The result includes `draft`, the observed `base_tip` and `base_advanced`. A newer base alone leaves the reviewed commit intact.
+The result includes `draft`, the observed `base_tip` and `base_advanced`. The publisher fetches the target branch from Git before marking ready and again before reporting the result. GitHub’s PR record can still show the original base. A newer base alone leaves the reviewed commit intact.
 
 ### Preview a rebase
 

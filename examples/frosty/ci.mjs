@@ -24,7 +24,7 @@ async function checks(gh) {
   }
 }
 
-export async function readyAfterCi({ pr, api, gh, reload, pause = delay, now = Date.now, timeoutMs = 45 * 60_000 }) {
+export async function readyAfterCi({ pr, api, gh, reload, checkBase, pause = delay, now = Date.now, timeoutMs = 45 * 60_000 }) {
   if (!pr.draft) return pr;
   console.error("Waiting for CI on " + pr.html_url);
   const start = now();
@@ -47,6 +47,7 @@ export async function readyAfterCi({ pr, api, gh, reload, pause = delay, now = D
     if (failed.length) throw new Error("CI did not pass: " + failed.map(job => job.name).join(", ") + " on " + pr.html_url);
     const registered = jobs.some(job => job.event === "pull_request") || now() - start >= 60_000;
     if (registered && passed.size && !missing.length && jobs.every(job => ["pass", "skipping"].includes(job.bucket))) {
+      await checkBase();
       const current = await reload();
       if (!current.draft) return current;
       remaining();

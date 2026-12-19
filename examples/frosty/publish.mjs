@@ -144,12 +144,9 @@ async function publish(cwd, directory, plan, approval, candidate, preview) {
     const gh = async (action, ...args) => (await execute("gh", [
       "pr", action, String(pr.number), "--repo", "github.com/" + repo, ...args,
     ], ghOptions)).stdout;
-    const reload = async () => {
-      const current = confirm(await api(pulls + "/" + pr.number));
-      if (current.base.sha !== baseTip) await checkBase();
-      return current;
-    };
-    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, api, gh, reload }) : pr;
+    const reload = async () => confirm(await api(pulls + "/" + pr.number));
+    const result = plan.target.ready_after_ci ? await readyAfterCi({ pr, api, gh, reload, checkBase }) : pr;
+    await checkBase();
     return { url: result.html_url, draft: result.draft, base_tip: baseTip, base_advanced: baseTip !== plan.base };
   }
   const prs = await api(pulls + "?state=all&head=" + encodeURIComponent(label));
@@ -159,7 +156,8 @@ async function publish(cwd, directory, plan, approval, candidate, preview) {
   if (preview !== undefined) {
     if (!existing || !current) throw new Error("Preview requires an existing Frosty PR and branch.");
     const pr = confirm(await api(pulls + "/" + existing.number));
-    if (pr.base.sha !== baseTip) throw new Error("Base moved while preparing the preview. Retry.");
+    // GitHub's PR base SHA can stay at the creation commit after the branch advances.
+    await checkBase();
     return { url: pr.html_url, base_tip: baseTip, ...await previewRebase(cwd, plan.base, baseTip, candidate, preview) };
   }
   if (existing) {

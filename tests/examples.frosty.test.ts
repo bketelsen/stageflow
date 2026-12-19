@@ -929,6 +929,9 @@ const fs = require('node:fs'), dir = process.env.FAKE_GH_DIR
 const [cmd, hostFlag, host, route, ...args] = process.argv.slice(2)
 if (cmd === 'pr' && host === '7' && route === '--repo' && args[0] === 'github.com/example/ice') {
   if (hostFlag === 'checks' && args.includes('name,bucket,event')) {
+    if (fs.existsSync(dir+'/move-base')) {
+      require('node:child_process').execFileSync('git', ['-C',dir+'/repo.git','update-ref','refs/heads/main',fs.readFileSync(dir+'/move-base','utf8')])
+    }
     console.log(JSON.stringify([{name:'tests',event:'pull_request',bucket:fs.existsSync(dir+'/green') ? 'pass' : 'fail'}]))
   } else if (hostFlag === 'ready') fs.writeFileSync(dir+'/ready','yes',{flag:'wx'})
   else process.exit(4)
@@ -982,7 +985,7 @@ else if (route === 'repos/example/ice/pulls/7') {
     await git("add", "unrelated");
     await git("commit", "-m", "ordinary advance");
     const advanced = await git("rev-parse", "HEAD");
-    await git("push", upstream, "+HEAD:refs/heads/main");
+    await git("push", upstream, "+" + plan.base + ":refs/heads/main", "HEAD:refs/heads/next");
     await expect(preview()).rejects.toThrow("existing Frosty PR");
     expect(await git("ls-remote", remote, ref)).toBe("");
     await expect(publish()).rejects.toThrow("gh api");
@@ -995,7 +998,7 @@ else if (route === 'repos/example/ice/pulls/7') {
     await git("-C", remote, "update-ref", ref, result.reviewed_commit);
     const pr = {
       number: 7, state: "open", draft: true, html_url: "draft-url", head: { repo: { id: fork ? 2 : 1 }, ref: "frosty/" + approval, sha: result.reviewed_commit },
-      base: { repo: { id: 1, full_name: "example/ice" }, ref: "main", sha: advanced },
+      base: { repo: { id: 1, full_name: "example/ice" }, ref: "main", sha: plan.base },
     };
     await writeFile(path.join(bin, "view"), JSON.stringify(pr));
     await writeFile(path.join(bin, "retry"), "");
@@ -1008,8 +1011,15 @@ else if (route === 'repos/example/ice/pulls/7') {
       await expect(publish()).rejects.toThrow("PR changed or closed");
       expect(await readdir(bin)).not.toContain("ready");
       await rm(path.join(bin, "moved"));
+      await writeFile(path.join(bin, "move-base"), unrelated);
+      await expect(publish()).rejects.toThrow("no longer contains");
+      expect(await readdir(bin)).not.toContain("ready");
+      await git("-C", upstream, "update-ref", "refs/heads/main", plan.base);
+      await writeFile(path.join(bin, "move-base"), advanced);
+    } else {
+      await git("-C", upstream, "update-ref", "refs/heads/main", advanced);
     }
-    expect(await publish()).toMatchObject({ url: "draft-url", candidate: result.reviewed_commit, draft: fork, base_advanced: true });
+    expect(await publish()).toMatchObject({ url: "draft-url", candidate: result.reviewed_commit, draft: fork, base_advanced: true, base_tip: advanced });
     expect((await readdir(bin)).includes("ready")).toBe(!fork);
     await writeFile(path.join(bin, "pr"), JSON.stringify([{ ...pr, draft: fork }]));
     expect(await publish()).toMatchObject({ url: "draft-url", draft: fork });
@@ -1034,7 +1044,6 @@ else if (route === 'repos/example/ice/pulls/7') {
     if (!fork) {
       const moveBase = async (tip: string) => {
         await git("push", upstream, "+" + tip + ":refs/heads/main");
-        await writeFile(path.join(bin, "view"), JSON.stringify({ ...pr, base: { ...pr.base, sha: tip } }));
         await writeFile(path.join(bin, "pr"), JSON.stringify([pr]));
         return preview("unused");
       };
@@ -1066,7 +1075,7 @@ function ciTrial(required = false) {
   const now = () => elapsed;
   const pause = async (ms: number) => { elapsed += ms; };
   const reload = async () => ({ ...pr });
-  return { pr, api, now, pause, reload };
+  return { pr, api, now, pause, reload, checkBase: vi.fn(async () => {}) };
 }
 
 it("ignores push runs and waits for both branch protection and ruleset checks to pass", async () => {
@@ -1084,6 +1093,7 @@ it("ignores push runs and waits for both branch protection and ruleset checks to
     return JSON.stringify(jobs);
   };
   expect(await readyAfterCi({ ...trial, gh })).toMatchObject({ draft: false });
+  expect(trial.checkBase).toHaveBeenCalledTimes(1);
 });
 
 it("allows external CI time to register when no checks are required", async () => {
