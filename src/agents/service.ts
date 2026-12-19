@@ -1928,6 +1928,19 @@ export class AgentService {
     return renderCatalogYaml(text, raw, { keepUnknownTopLevel: false });
   }
 
+  async updateApplication(
+    projectRoot: string, agentId: string, baseRevision: number, changes: Partial<Pick<AgentDefinition, "name" | "instructions">>,
+  ) {
+    await this.exclusive(projectRoot, async () => {
+      await this.sync(projectRoot);
+      const { row, revision } = await this.currentRevision(projectRoot, agentId);
+      if (row.currentRevision !== baseRevision || row.issues.length) throw new AgentError("agent.conflict");
+      const next = await this.acceptOrThrow(projectRoot, { ...revision.definition, ...changes });
+      const yaml = await this.editAgentYaml(projectRoot, row, raw => Object.assign(raw, changes));
+      await this.writeRevision(projectRoot, next, { source: "api", author: "application" }, "Update application", null, yaml);
+    });
+  }
+
   async createReportFunction(
     projectRoot: string, agentId: string, reportId: string, body: string, functions: FunctionService,
     tables: TableStore, table: string,

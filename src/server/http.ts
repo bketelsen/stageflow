@@ -645,7 +645,7 @@ export async function createOperatorRoutes(deps: OperatorRouteDeps): Promise<Ope
             json(res, 200, { approvals });
             return true;
           }
-          if (await runsGetCall(() => handleAgentRoutes(req, method, pathname, agentHost, agentProjectRoot, res, json))) return true;
+          if (await runsGetCall(() => handleAgentRoutes(req, method, pathname, agentHost, agentProjectRoot, res, json, deps.tables))) return true;
         }
         if (pathname === "/api/functions" || pathname.startsWith("/api/functions/")) {
           if (!deps.functionService) { json(res, 503, { code: "function.store_unavailable" }); return true; }

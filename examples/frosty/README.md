@@ -376,6 +376,42 @@ The publisher leaves the title and description alone. The description records th
 
 If the base moves again, use the latest successfully published handoff and its approval for the next preview and replay. Each update carries forward the remaining corrections and the original branch name. Keep the Host run history for the whole chain.
 
+## Package and update Frosty
+
+Use this path to transfer the agent, table layouts and several report routines together. The smaller `share.mjs` walkthrough below covers just findings and an optional overview.
+
+1. Choose a new directory and the report ids to include. Omit the ids for an agent and schemas alone. Use absolute project roots on the respective Hosts. Change `STAGEFLOW_URL` and the control token when switching Hosts.
+2. Inspect the folder before sharing or running anything. It contains `application.json`, the example tools and instructions in `support/`, and `SHA256SUMS`. Checksums catch accidental damage. Verify the sender separately. Text, JavaScript, static program literals and binding inputs can contain private details. Keep the folder private until you've reviewed them.
+3. On the destination, preview and apply the [Host application](../../docs/agent-api.md#applications). It starts disabled with no grants, model or public chat. No formatter or schedule runs on install.
+
+```sh
+node examples/frosty/application.mjs pack ./v1 "$SOURCE" daily overview
+(cd v1 && sha256sum -c SHA256SUMS)
+node examples/frosty/application.mjs preview ./v1 "$TARGET"
+node examples/frosty/application.mjs apply ./v1 "$TARGET"
+```
+
+Use a trusted Stageflow checkout or, after inspection, run `npm install` inside `v1/support` with Node 24 and substitute `node ./v1/support/application.mjs` in these commands. The starter generator `share.mjs sample` needs a checkout for its test fixture. Export takes existing Frosty table schemas and those used by the selected reports. Rows, cached issues, conversations, snapshots, delivery plans, credentials and repository lists stay on the original installation. Configure the local model, tools, repository sources, issue reader and optional external workers separately.
+
+For reports, grant `read_table` without ask-first, then activate. Each report is a project live declarative view of one or more tables. Activation checks the program, attaches sandboxed formatters with no access, no chat tool and at most five seconds per call, then publishes and refreshes. Message actions open editable drafts. A local operator can enable the agent and add `artifacts.refresh` without ask-first and `artifacts.schedule` to run a chosen report on the Host timer. A single agent has one schedule. Normal retry and catch-up apply. No model runs on a refresh.
+
+```sh
+node examples/frosty/application.mjs activate ./v1 "$TARGET"
+node examples/frosty/application.mjs schedule ./v1 "$TARGET" daily '0 9 * * 1' UTC
+# Remove that schedule when finished.
+node examples/frosty/application.mjs schedule ./v1 "$TARGET" daily off
+```
+
+Open **Agents → Frosty → Live reports**. Keep the original folder. On the next release, pass it as the last argument to all three steps.
+
+```sh
+node examples/frosty/application.mjs preview ./v2 "$TARGET" ./v1
+node examples/frosty/application.mjs apply ./v2 "$TARGET" ./v1
+node examples/frosty/application.mjs activate ./v2 "$TARGET" ./v1
+```
+
+Preview lists agent changes, compatible column additions and requested report ids. Resolve conflicting fields by editing locally if desired. Activation compares each installed report with the previous release, skips changed local reports and retains local tags, descriptions and summaries. An updated formatter gets a new id. Old versions and unselected reports remain. Use ordinary OpenUI assignments such as `items = Query("my_function", ...)` for portable queries. Installation and activation span several writes. Inspect errors and repeat after fixing them. There is no automated rollback.
+
 ## Export and review
 
 ```bash

@@ -451,5 +451,8 @@ export async function readArtifact(
     );
   }
   const registered = registeredIds(roots);
-  return toRecord(store, owner, rows[0]!, registered);
+  const row = rows[0]!;
+  const record = await toRecord(store, owner, row, registered);
+  if (row.summary) record.summary = row.summary;
+  return record;
 }

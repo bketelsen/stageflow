@@ -57,13 +57,27 @@ An uncoded failure is a plain `500`.
 | `GET /api/agents` | | `{ agents: [summary] }` |
 | `POST /api/agents` | `{ definition }` | `201` Detail. Always created disabled. A missing `id` is generated from `name` |
 | `POST /api/agents/validate` | `{ definition }` | `{ definition, issues, warnings, yaml }`. Writes nothing and never mints a web chat link |
-| `GET /api/agents/:id` | | Detail |
+| `GET /api/agents/:id` | | Detail plus the resolved `projectRoot` |
 | `POST /api/agents/:id/save` | `{ baseRevision, definition, summary? }` | Detail. `baseRevision` must be the current revision (`agent.conflict` otherwise) |
 | `POST /api/agents/:id/enable`, `.../disable` | | Detail |
 | `POST /api/agents/:id/archive` | | `{ archived: true }`. Sessions are kept; new ones are refused |
 | `GET /api/agents/stageflow-tools` | | The Stageflow tool registry (groups, tools, risk) the console builds its pickers from |
 
 Saves from these routes are recorded as revision source `console`.
+
+### Applications
+
+Use the destination Host’s `project_root` query parameter on all three routes. They use the request owner and project table store. See the [Frosty example](../examples/frosty/README.md#package-and-update-frosty) for report activation and schedules.
+
+| Method and path | Body | Result |
+| --- | --- | --- |
+| `POST /api/agents/:id/application/export` | `{ tables: ["findings"] }` | `{ manifest, sha256 }` containing only `format: "stageflow.application/v1"`, `agent: { id, name, instructions }` and `tables` mapping each named table to its column types |
+| `POST /api/agents/:id/application/preview` | `{ application, previous? }`, each the complete export result | `{ create, updates, kept, conflicts, additions }` with proposed field values and new columns. No installation. |
+| `POST /api/agents/:id/application/apply` | Same as preview | Recompute and apply the plan, returning it. Existing rows, columns, permissions and configuration stay local. |
+
+The Host validates both exports, including the route id and SHA-256 over the compact JSON manifest as exported. Keep the original field order. Additional manifest fields, unknown column types, checksum failures and incompatible type changes return `422 agent.invalid`. This checks integrity only. Review the source and instructions separately.
+
+Fresh installs start disabled with web chat off, no model selection and no grants. On update, fields matching the previous release follow the incoming version. Local-only changes are `kept`. Diverging changes are `conflicts` and keep their local value. Without a previous release, differing local fields are conflicts. Compatible additions proceed independently. Tables are applied individually before the agent revision. An interruption or a concurrent edit (`409 agent.conflict`) can leave additions in place. Preview again and retry.
 
 ### Revisions
 

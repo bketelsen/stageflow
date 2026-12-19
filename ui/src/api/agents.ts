@@ -94,6 +94,7 @@ export type AgentSummary = {
 };
 
 export type AgentDetail = {
+  projectRoot?: string;
   agent: AgentSummary;
   definition: AgentDefinition | null;
   yaml: string | null;

@@ -75,6 +75,8 @@ A later sweep does not change `expired_at`. Origin `published` is not expired by
 
 ## Listing artifacts
 
+The agent detail page links to its first 50 available project-scoped live reports by title under **Live reports**. The links carry the project root. Use **Artifacts** for the full list. Reading a single record includes its optional `summary` and the live actions include any `binding` they reference.
+
 `GET /api/artifacts` returns `{ "artifacts": […], "next_cursor": string | null }`. Pagination is keyset on the active sort column with `key` ascending as a stable tiebreak in both orders. Pass `cursor` from `next_cursor` to continue; the cursor must match the same `sort` and `order`.
 
 The cursor is base64url-encoded JSON: `{ "sort", "order", "primary", "key" }`. `primary` is a number for `size` (a missing size is `-1`) and a string for `title` and `updated`, so a title may contain newlines, quotes, `|`, or `:`. `updated` compares the ISO timestamp as text. `title` compares with SQLite `NOCASE` (ASCII case-insensitive) and breaks ties on `key`. `size` compares the numeric byte size. An older cursor that is two newline-separated fields still means `updated` descending.
