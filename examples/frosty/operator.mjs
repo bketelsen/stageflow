@@ -28,7 +28,7 @@ function exec(command, args, input = "ignore", timeout, env = process.env, outpu
       try {
         const { failure, rounds, verdict } = JSON.parse(result.stdout);
         if (failure) error.receipt = failure;
-        else if (rounds?.length) error.receipt = { run_id: rounds.at(-1).review,
+        else if (rounds?.length) error.receipt = { run_id: rounds.at(-1).publication_review ?? rounds.at(-1).review,
           error: verdict === "needs_scope" ? "Review needs a scope decision." : "Review requested changes after the last correction." };
       } catch { /* The helper stopped without a receipt. */ }
     }
@@ -76,15 +76,25 @@ function sync(target) {
   if (local("rev-parse", "HEAD") !== tip) throw Error("Branch changed during sync.");
 }
 
-function delivery(t, dry, approval) {
-  const { target, model, reviewer, key, spec } = t;
-  const out = JSON.parse(guest([...env, "bash", "-ec", `
+function invokeDelivery(args, input) {
+  return JSON.parse(guest([...env, "bash", "-ec", `
     export STAGEFLOW_CONTROL_TOKEN="$(cat "$1")"
     shift
     exec "$@"
-  `, "delivery", config.tokenFile, config.node, config.helper, project, source(target), key,
-  "--model", model, "--review-model", reviewer, "--check", target.check,
-  ...(dry ? [] : ["--publish-to", target.repo, "--base-branch", target.branch]), ...(approval ? ["--approve", approval, "--receipt"] : [])]));
+  `, "delivery", config.tokenFile, config.node, config.helper, project, ...args], input));
+}
+
+function recoverScreenshots(approval, expected) {
+  const fd = openSync(file(approval), "r");
+  try {
+    return invokeDelivery(["--retry-screenshots", "--approve", approval, "--receipt", ...(expected ? ["--expected-commit", expected] : [])], fd);
+  } finally { closeSync(fd); }
+}
+
+function delivery(t, dry, approval) {
+  const { target, model, reviewer, key, spec } = t;
+  const out = invokeDelivery([source(target), key, "--model", model, "--review-model", reviewer, "--check", target.check,
+    ...(dry ? [] : ["--publish-to", target.repo, "--base-branch", target.branch]), ...(approval ? ["--approve", approval, "--receipt"] : [])]);
   if (!approval && out.plan.spec !== spec) throw Error("Draft changed during preview.");
   return out;
 }
@@ -141,7 +151,7 @@ async function preview(keys, dry) {
   return plans;
 }
 
-async function run(plans, stopped = () => false) {
+async function run(plans, stopped = () => false, retryScreenshots = false) {
   await withHost(call => call("write_table", { project_root: project, table: "delivery_history", columns: historyColumns }));
   const complete = ["dry run approved", "ready for human review", "draft"];
   let ok = true;
@@ -174,26 +184,28 @@ async function run(plans, stopped = () => false) {
     let stage = "preflight";
     let reviewed_commit = prior?.reviewed_commit || "";
     try {
-      if (!reviewed_commit) {
-        const rows = await page("delivery_specs");
+      if (!reviewed_commit || retryScreenshots) {
         let t;
-        try { t = task(config, rows, plan.key); } catch { /* Draft or configuration changed. */ }
-        if (!t || delivery(t, dry).approval !== approval) {
+        if (!retryScreenshots) {
+          const rows = await page("delivery_specs");
+          try { t = task(config, rows, plan.key); } catch { /* Draft or configuration changed. */ }
+        }
+        if (!retryScreenshots && (!t || delivery(t, dry).approval !== approval)) {
           await record("needs fresh approval", { error: "Check draft, models and base, then resubmit this task." });
           ok = false;
           continue;
         }
         run_id = "";
-        await record("starting");
+        await record("starting", { reviewed_commit });
         if (await stopped()) {
           await record("withdrawn");
           return "withdrawn";
         }
         stage = "implementation or review";
-        const result = delivery(t, dry, approval);
+        const result = retryScreenshots ? recoverScreenshots(approval, reviewed_commit) : delivery(t, dry, approval);
         if (!result.reviewed_commit || result.approval !== approval) throw Error("Review did not approve.");
         reviewed_commit = result.reviewed_commit;
-        run_id = result.rounds.at(-1).review;
+        run_id = result.rounds.at(-1).publication_review ?? result.rounds.at(-1).review;
       }
       if (dry) {
         await record("dry run approved", { reviewed_commit });
@@ -276,10 +288,12 @@ async function main() {
     console.log("Review the full batch. To approve, run frosty run " + batchId(plans));
     return;
   }
-  if (action !== "run" || args.length !== 1 || !/^[a-f0-9]{64}$/.test(args[0])) throw Error("Use list, tick, reviews, preview [--dry-run] KEY... or run DIGEST.");
+  if (!["run", "retry-screenshots"].includes(action) || args.length !== 1 || !/^[a-f0-9]{64}$/.test(args[0])) throw Error("Use list, tick, reviews, preview [--dry-run] KEY... run DIGEST or retry-screenshots DIGEST.");
   const plans = read(file(args[0]));
   if (batchId(plans) !== args[0]) throw Error("Preview changed.");
-  if (!await run(plans)) process.exitCode = 1;
+  const retry = action === "retry-screenshots";
+  if (retry && (plans.length !== 1 || plans[0].plan.mode !== "draft-pr")) throw Error("Use a single PR delivery.");
+  if (!await run(plans, undefined, retry)) process.exitCode = 1;
 }
 
 main().catch(error => { console.error(error.message); process.exitCode = 1; });

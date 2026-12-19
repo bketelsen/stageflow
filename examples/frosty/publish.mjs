@@ -6,12 +6,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { parse } from "yaml";
 import { readyAfterCi } from "./ci.mjs";
-import { digest, replayDecision, replayPlan, reviewedPipelines, stageResult } from "./delivery.mjs";
+import { approvedPipelines, digest, replayDecision, replayPlan, stageResult } from "./delivery.mjs";
+import { evidenceFor, publishEvidence, reviewContext } from "./evidence.mjs";
 import { isMain } from "./isMain.mjs";
 
 const execute = promisify(execFile);
 
-async function hostRead(route) {
+async function hostRead(route, binary = false) {
   const token = process.env.STAGEFLOW_CONTROL_TOKEN;
   const url = new URL(route, process.env.STAGEFLOW_URL);
   if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
@@ -22,7 +23,7 @@ async function hostRead(route) {
     redirect: "error", signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`Cannot verify Host evidence (HTTP ${response.status}).`);
-  return response.json();
+  return binary ? Buffer.from(await response.arrayBuffer()) : response.json();
 }
 
 async function verifyRun(id, definition, goal, input, result = stageResult) {
@@ -44,27 +45,28 @@ export async function verifiedCandidate(handoff, approval) {
   const { plan, runs } = handoff;
   if (plan.mode === "update-pr") return verifiedUpdate(handoff, approval);
   if (digest(plan) !== approval || plan.mode !== "draft-pr") throw new Error("Expected an approved draft PR plan.");
-  const definitions = reviewedPipelines(plan.model, plan.review_model, plan.check, plan.base);
-  if (digest(definitions) !== plan.pipeline_sha256) throw new Error("Use the approved pipeline version.");
-  const verified = await verifyRounds(plan, approval, definitions, runs, definitions.implement.stages[0].on_verify_fail.max_attempts);
+  const { definitions, legacy } = approvedPipelines(plan);
+  const verified = await verifyRounds(plan, approval, definitions, runs, definitions.implement.stages[0].on_verify_fail.max_attempts, undefined, legacy);
   return { ...verified, branchApproval: approval };
 }
 
 async function verifiedUpdate({ plan, original, replay_review, runs }, approval) {
   if (digest(plan) !== approval) throw new Error("Expected the approved PR update plan.");
   const prior = await verifiedCandidate(original, plan.original_approval);
-  const { plan: expected, pipelines: definitions } = replayPlan(original.plan, prior, plan);
+  const current = replayPlan(original.plan, prior, plan);
+  const legacy = current.plan.pipeline_sha256 !== plan.pipeline_sha256;
+  const { plan: expected, pipelines: definitions } = legacy ? replayPlan(original.plan, prior, plan, true) : current;
   if (!isDeepStrictEqual(plan, expected)) throw new Error("Update does not match the original delivery.");
   const candidate = plan.replay_candidate;
   const decision = await verifyRun(replay_review, definitions.replay, "Review the candidate against the approved spec.",
     { ...plan, approval, candidate }, (run, attempts) => replayDecision(run, attempts, candidate));
-  if (decision.verdict === "approve" && !runs.length) return { ...prior, candidate };
+  if (decision.verdict === "approve" && !runs.length) return { ...prior, candidate, evidence: undefined };
   if (decision.verdict !== "changes_requested" || !prior.remaining) throw new Error("No approved update.");
-  const corrected = await verifyRounds(plan, approval, definitions, runs, prior.remaining, decision.feedback);
+  const corrected = await verifyRounds(plan, approval, definitions, runs, prior.remaining, decision.feedback, legacy);
   return { ...corrected, branchApproval: prior.branchApproval };
 }
 
-async function verifyRounds(plan, approval, definitions, runs, remaining, feedback) {
+async function verifyRounds(plan, approval, definitions, runs, remaining, feedback, legacy = false) {
   for (const [i, round] of runs.entries()) {
     definitions.implement.stages[0].on_verify_fail.max_attempts = remaining;
     const work = await verifyRun(round.implementation, definitions.implement, plan.spec,
@@ -72,11 +74,24 @@ async function verifyRounds(plan, approval, definitions, runs, remaining, feedba
     remaining -= work.attempts;
     const candidate = work.evidence("candidate");
     if (remaining < 0 || work.evidence("checked") !== candidate) throw new Error("Check evidence does not match.");
-    const review = await verifyRun(round.review, definitions.review, "Review the candidate against the approved spec.",
-      { ...plan, approval, candidate, ...(feedback ? { implementer_claims: work.envelope.summary } : {}) });
-    if (review.evidence("reviewed") !== candidate) throw new Error("Review evidence does not match.");
+    const verifyReview = async (id, context) => {
+      const checked = await verifyRun(id, definitions.review, "Review the candidate against the approved spec.",
+        { ...plan, approval, candidate, ...context });
+      if (checked.evidence("reviewed") !== candidate) throw new Error("Review evidence does not match.");
+      return checked;
+    };
+    let review = await verifyReview(round.review, {
+      ...(!legacy && reviewContext(work, round.implementation)), ...(feedback ? { implementer_claims: work.envelope.summary } : {}),
+    });
+    if (round.publication_review) {
+      if (remaining || i !== runs.length - 1 || review.envelope.payload.verdict !== "changes_requested") break;
+      review = await verifyReview(round.publication_review, reviewContext(work, round.implementation, round.review));
+    }
     const verdict = review.envelope.payload?.verdict;
-    if (verdict === "approve" && i === runs.length - 1) return { candidate, remaining };
+    if (verdict === "approve" && i === runs.length - 1) {
+      const evidence = legacy && !round.publication_review ? undefined : evidenceFor(work, review, Boolean(round.publication_review));
+      return { candidate, remaining, evidence };
+    }
     if (verdict !== "changes_requested" || !remaining) break;
     feedback = review.envelope.summary;
   }
@@ -138,7 +153,7 @@ async function hasApproval(api, pull) {
   return [...decisions.values()].includes("APPROVED");
 }
 
-async function recordUpdate(api, pr, plan, candidate, remaining) {
+async function recordUpdate(api, pr, plan, candidate, remaining, attachments) {
   const route = "repos/" + plan.target.repo + "/issues/" + pr.number + "/comments";
   const marker = `<!-- frosty-update ${plan.original_candidate} ${candidate} -->`;
   const pages = await api(route + "?per_page=100", "--paginate", "--slurp");
@@ -149,12 +164,13 @@ async function recordUpdate(api, pr, plan, candidate, remaining) {
     `**Frosty updated this PR.** ${kind} on \`${plan.base}\`.`,
     `Previous head \`${plan.original_candidate}\` → new head \`${candidate}\`.`,
     "Clean acceptance and independent model review passed. Please review the new head before merging. Earlier approvals may still appear on this PR.",
+    attachments,
     marker,
-  ].join("\n\n");
+  ].filter(Boolean).join("\n\n");
   await api(route, "-X", "POST", "-f", "body=" + body);
 }
 
-async function publish(cwd, directory, plan, { candidate, branchApproval, remaining }, preview, allowedHead) {
+async function publish(cwd, directory, plan, { candidate, branchApproval, remaining, evidence }, preview, allowedHead) {
   const { repo, branch, push_to: pushTo, summary } = plan.target;
   const crossRepo = pushTo.toLowerCase() !== repo.toLowerCase();
   const update = plan.mode === "update-pr";
@@ -170,6 +186,10 @@ async function publish(cwd, directory, plan, { candidate, branchApproval, remain
     throw new Error("The approved fork must be a distinct fork in the target repository network.");
   }
   const remote = "git@github.com:" + pushTo + ".git";
+  const upload = () => publishEvidence({
+    evidence, cwd, git, remote, repo: pushTo, candidate,
+    read: ({ run, file }) => hostRead("/api/runs/" + encodeURIComponent(run) + "/artifact?path=" + encodeURIComponent(file), true),
+  });
   const tip = async () => (await git("ls-remote", "--refs", remote, ref)).split("\t")[0];
   let baseTip;
   async function checkBase() {
@@ -222,6 +242,7 @@ async function publish(cwd, directory, plan, { candidate, branchApproval, remain
     if (!existing || !current) throw new Error("Update requires the original open PR and branch.");
     const pull = pulls + "/" + existing.number;
     const refresh = () => api(pull);
+    let attachments;
     if (current !== candidate) {
       if (current !== plan.original_candidate) throw new Error("Another commit replaced the reviewed head.");
       await checkBase();
@@ -229,6 +250,7 @@ async function publish(cwd, directory, plan, { candidate, branchApproval, remain
       if (await hasApproval(api, pull) && allowedHead !== current) {
         throw new Error(`Existing approval on ${pr.html_url}. To replace this reviewed head, repeat with --allow-approved-head ${current}.`);
       }
+      attachments = await upload();
       await git("push", "--force-with-lease=" + ref + ":" + current, remote, candidate + ":" + ref);
       if (await tip() !== candidate) throw new Error("PR head changed during update.");
     }
@@ -241,7 +263,7 @@ async function publish(cwd, directory, plan, { candidate, branchApproval, remain
       pr = await refresh();
     }
     confirm(pr);
-    await recordUpdate(api, pr, plan, candidate, remaining);
+    await recordUpdate(api, pr, plan, candidate, remaining, attachments ?? await upload());
     return finish(pr);
   }
   if (current && current !== candidate) throw new Error("Publication branch already has another commit.");
@@ -256,12 +278,13 @@ async function publish(cwd, directory, plan, { candidate, branchApproval, remain
     if (!current) throw new Error("Publication branch is missing. Inspect " + existing.html_url);
     return finish(existing);
   }
+  const attachments = await upload();
   // The empty lease permits creation only, even if another writer raced the lookup.
   if (!current) await git("push", "--force-with-lease=" + ref + ":", remote, candidate + ":" + ref);
   if (await tip() !== candidate) throw new Error("Publication branch changed before draft creation.");
   await checkBase();
   const body = [
-    summary,
+    summary, attachments,
     `Frosty opened this PR with ${candidate} on ${plan.base} after clean acceptance and independent model review.`,
     "The branch may be updated after review. Check the current head, diff and CI before merging. A human decides whether to merge.",
   ].filter(Boolean).join("\n\n");

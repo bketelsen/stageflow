@@ -1125,14 +1125,32 @@ it("repairs a missing input in clean acceptance before handing the commit to rev
   }
 }, 30_000);
 
-it.each(["direct", "fork"])("publishes the reviewed commit and updates the same PR after two base advances (%s)", async mode => {
+it.each(["direct", "fork", "screenshots"])("publishes the reviewed commit and recovers interrupted publication (%s)", async mode => {
   const fork = mode === "fork";
   const approve = { verdict: "approve" }, revise = { verdict: "changes_requested" };
-  const backend = scriptedFakeAgent([{}, revise, {}, approve, approve, ...(fork ? [] : [{}, approve]), approve].map(payload => ({
-    type: "emit" as const, envelope: { status: "success", payload, summary: "Check punctuation.", artifacts: [] },
+  const recovery = mode === "screenshots";
+  const sequence = recovery ? [{}, revise, {}, revise, {}, revise, {}, revise, approve]
+    : [{}, revise, {}, approve, approve, ...(fork ? [] : [{}, approve]), approve];
+  const artifacts = "stages/review/attempts/1/artifacts/";
+  const backend = scriptedFakeAgent(sequence.map(payload => ({
+    type: "emit" as const, envelope: { status: "success", payload, summary: "Check punctuation.",
+      artifacts: recovery && payload === approve ? [artifacts + "pr-summary.md", artifacts + "pr-screenshots.sha256"] : [] },
   })));
   const open = backend.openStage.bind(backend);
+  const png = Buffer.from("89504e470d0a1a0a00", "hex");
+  let image = "";
+  const stages: StageRunInput[] = [];
   backend.openStage = input => {
+    stages.push(input);
+    if (input.task.input?.previous_review) {
+      const dir = path.join(input.roots.runWorkspaceDir, artifacts);
+      mkdirSync(path.join(dir, "screenshots"), { recursive: true });
+      image = path.join(dir, "screenshots", "dark.png");
+      writeFileSync(image, png);
+      writeFileSync(path.join(dir, "screenshots", "private.png"), png);
+      writeFileSync(path.join(dir, "pr-summary.md"), "Verified dark mode.");
+      writeFileSync(path.join(dir, "pr-screenshots.sha256"), createHash("sha256").update(png).digest("hex") + "  dark.png\n");
+    }
     if (input.stage.id === "implement") {
       const workflows = path.join(input.roots.cwd, ".github/workflows");
       mkdirSync(workflows, { recursive: true });
@@ -1221,15 +1239,72 @@ else if (route === 'repos/example/ice/pulls/7') {
       table: "delivery_specs", columns: { spec: "string" }, rows: [{ key: "fix", set: { spec: "Fix README. Add an example workflow." } }],
     });
     const dry = await cli("delivery", args);
-    const { plan, approval } = await cli("delivery", draft);
+    const { plan } = await cli("delivery", draft);
+    const delivery = await import("../examples/frosty/delivery.mjs");
+    const legacy = delivery.reviewedPipelines(plan.model, plan.review_model, plan.check, plan.base, true);
+    if (recovery) plan.pipeline_sha256 = delivery.digest(legacy);
+    const approval = delivery.digest(plan);
     expect(plan.target).toEqual({ repo: "example/ice", branch: "main", push_to: fork ? "bot/ice-fork" : "example/ice", summary: "Update the examples.", ready_after_ci: !fork });
     await expect(cli("delivery", [...draft, "--approve", dry.approval])).rejects.toThrow("Approval does not match");
-    const result = await cli("delivery", [...draft, "--approve", approval]);
+    const start = [...draft, "--approve", approval];
+    const recover = async (expected?: string) => {
+      const child = promisify(execFile)(process.execPath, [
+        "examples/frosty/delivery.mjs", target, "--retry-screenshots", "--approve", approval, ...(expected ? ["--expected-commit", expected] : []),
+      ], { env });
+      child.child.stdin!.end(JSON.stringify([{ plan, approval }]));
+      return JSON.parse((await child).stdout);
+    };
+    if (recovery) {
+      await expect(recover()).rejects.toThrow("frosty-run.json");
+      expect(stages).toHaveLength(0);
+      const directory = path.join(target, ".frosty-dry-run-" + approval);
+      const exhausted = await delivery.withHost((call: unknown) =>
+        delivery.reviewedRun(call, plan, approval, directory, legacy, { legacy: true }), { base: host.url });
+      expect(exhausted.verdict).toBe("changes_requested");
+      expect(stages).toHaveLength(8);
+      await git("commit", "--allow-empty", "-m", "source moved");
+      await table(target, "write_table", { table: "delivery_specs", rows: [{ key: "fix", set: { spec: "Next change" } }] });
+    }
+    const result = recovery ? await recover() : await cli("delivery", start);
     const publish = (digest = approval) => cli("publish", [result.handoff, "--approve", digest]);
     const preview = (file = "preview") => cli("publish", [result.handoff, "--approve", approval, "--preview-rebase", path.join(bin, file)]);
     const ref = "refs/heads/frosty/" + approval;
     const file = path.join(result.handoff, "delivery.json");
     const packet = JSON.parse(await readFile(file, "utf8"));
+    if (recovery) {
+      await expect(recover(plan.base)).rejects.toThrow("Recovery changed the reviewed candidate");
+      expect(await recover(result.reviewed_commit)).toEqual(result);
+      expect(stages).toHaveLength(9);
+      expect(stages.at(-1)?.task.input).toMatchObject({
+        implementation_run: packet.runs[3].implementation, previous_review: packet.runs[3].review,
+        candidate: result.reviewed_commit, attempt: 1,
+      });
+      expect(stages.at(-1)?.task.input?.publication).toContain("Never request a correction");
+      const last = packet.runs.at(-1);
+      const fresh = last.publication_review;
+      last.publication_review = last.review;
+      await writeFile(file, JSON.stringify(packet));
+      await expect(publish()).rejects.toThrow("does not match");
+      last.publication_review = fresh;
+      await writeFile(file, JSON.stringify(packet));
+      await writeFile(image, "changed");
+      await expect(publish()).rejects.toThrow("changed since capture");
+      expect(await git("ls-remote", remote, "refs/heads/frosty*")).toBe("");
+      await writeFile(image, png);
+      await expect(publish()).rejects.toThrow("gh api");
+      const evidence = "refs/heads/frosty-evidence/" + result.reviewed_commit;
+      const tip = await git("-C", remote, "rev-parse", evidence);
+      expect(await git("-C", remote, "ls-tree", "--name-only", tip)).toBe("dark.png");
+      expect(await git("-C", remote, "rev-parse", ref)).toBe(result.reviewed_commit);
+      expect(await git("-C", remote, "ls-tree", "-r", "--name-only", ref)).not.toContain("dark.png");
+      await expect(publish()).rejects.toThrow("gh api");
+      expect(await git("-C", remote, "rev-parse", evidence)).toBe(tip);
+      const body = await readFile(path.join(bin, "creates"), "utf8");
+      expect(body).toContain("Verified dark mode.");
+      expect(body).toContain("https://github.com/example/ice/blob/" + tip + "/dark.png?raw=true");
+      expect(body).not.toContain("private.png");
+      return;
+    }
     await expect(publish(dry.approval)).rejects.toThrow("approved draft PR plan");
     await writeFile(file, JSON.stringify({ ...packet, runs: packet.runs.slice(0, 1) }));
     await expect(publish()).rejects.toThrow("No approved candidate");
