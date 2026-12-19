@@ -82,7 +82,7 @@ export function registerMcpTools(
     "start_run",
     {
       description:
-        "Start pipeline or stage (relative path or inline, no uses) with task_path or task {id, goal, input?}. Pipeline needs id and stages. Task repository and checkout exclude each other. Use relative checkout. Run skills require SKILL.md. Or rerun from_run. Returns runId and optional queuePosition.",
+        "Start pipeline or stage (path or inline) with task_path or task {id, goal, input?}. Or rerun from_run. Options include project_root, relative checkout (alias checkout_override), skip_gates, git_sha, ci_pr_url, ci_job_url and skills (require SKILL.md). Returns runId.",
       inputSchema: startRunFlatSchema,
     },
     async (args, ctx) => {
