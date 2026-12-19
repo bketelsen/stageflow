@@ -27,6 +27,6 @@ tools:
   functions:
     - id: research_issue
       grants:
-        - id: file_workspace_frosty_issues_research
+        - id: file_workspace_sf_private_issues_research
           root: workspace
-          path: .frosty-issues/research
+          path: .sf-private/issues/research

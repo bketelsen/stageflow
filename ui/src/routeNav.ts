@@ -63,6 +63,7 @@ export type AgentsRouteProps = {
   sessionId?: string;
   runId?: string;
   authorSessionId?: string;
+  draft?: string;
 };
 
 /** Props for the Agents area when `route` belongs to it (every agent route except the sessions list), else null. */
@@ -75,7 +76,7 @@ export function agentsRouteProps(route: Route): AgentsRouteProps | null {
     case "agent":
       return { screen: route.screen, agentId: route.agentId };
     case "agentSession":
-      return { screen: "session", agentId: route.agentId, sessionId: route.sessionId };
+      return { screen: "session", agentId: route.agentId, sessionId: route.sessionId, ...(route.draft ? { draft: route.draft } : {}) };
     case "agentRun":
       return { screen: "run", agentId: route.agentId, sessionId: route.sessionId, runId: route.runId };
     default:

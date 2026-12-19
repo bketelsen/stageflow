@@ -51,7 +51,7 @@ async function save(root, file, text) {
 
 export async function clearIssues(project, repo) {
   try {
-    await realpath(path.join(project, ".frosty-issues"));
+    await realpath(path.join(project, ".sf-private/issues"));
   } catch (error) {
     if (error.code === "ENOENT") return;
     throw error;
@@ -60,10 +60,10 @@ export async function clearIssues(project, repo) {
 }
 
 export async function cacheIssues(project, repo, snapshot, items, key) {
-  const root = await directory(await realpath(project), ".frosty-issues");
+  const root = await directory(await directory(await realpath(project), ".sf-private"), "issues");
   const research = await directory(root, "research");
   const cleared = await directory(root, "cleared");
-  const name = repo.slice("frostyard/".length);
+  const name = repo.startsWith("frostyard/") ? repo.split("/")[1] : repo.replace("/", "+");
   const index = name + ".screenings.json";
   let previous = {};
   try {

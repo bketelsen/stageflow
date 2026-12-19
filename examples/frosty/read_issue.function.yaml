@@ -14,13 +14,14 @@ input_schema:
   additionalProperties: false
 source: |
   export const access = {
-    files: [{ root: "workspace", path: ".frosty-issues/cleared", access: "read" }]
+    files: [{ root: "workspace", path: ".sf-private/issues/cleared", access: "read" }]
   };
   export default async function execute(context) {
     const { key, ref, snapshot, offset = 0 } = context.input;
-    const match = /^frostyard\/([a-z0-9_.-]+):([0-9]{1,2})$/.exec(key);
+    const match = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9_.-]+):([0-9]{1,2})$/.exec(key);
     if (!match) return { error: "Expected a github issue row key." };
-    const path = ".frosty-issues/cleared/" + match[1] + "-" + match[2] + ".json";
+    const name = match[1] === "frostyard" ? match[2] : match[1] + "+" + match[2];
+    const path = ".sf-private/issues/cleared/" + name + "-" + match[3] + ".json";
     if (!await context.workspace.exists(path)) return { error: "Issue text unavailable." };
     const issue = await context.workspace.readJson(path);
     if (issue.snapshot !== snapshot || issue.ref !== ref) {

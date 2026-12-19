@@ -36,7 +36,7 @@ export type Route =
   | { name: "agentSessions" }
   | { name: "agentCreate"; authorSessionId?: string }
   | { name: "agent"; agentId: string; screen: "detail" | "edit" }
-  | { name: "agentSession"; agentId: string; sessionId: string }
+  | { name: "agentSession"; agentId: string; sessionId: string; draft?: string }
   | { name: "agentRun"; agentId: string; sessionId: string; runId: string }
   | { name: "trigger"; triggerId: string; projectRoot?: string }
   | { name: "skills" }
@@ -261,6 +261,10 @@ function agentSessionBase(agentId: string, sessionId: string): string {
 
 export function agentSessionPath(agentId: string, sessionId: string, projectRoot?: string | null): string {
   return agentProjectPath(agentSessionBase(agentId, sessionId), projectRoot);
+}
+
+export function agentDraftPath(agentId: string, projectRoot: string, draft: string): string {
+  return agentProjectPath(agentSessionBase(agentId, "new") + "?" + new URLSearchParams({ draft }), projectRoot);
 }
 
 export function agentRunPath(agentId: string, sessionId: string, runId: string, projectRoot?: string): string {
@@ -565,7 +569,8 @@ export function parseHash(hash = window.location.hash): Route {
     if (session) {
       const sessionId = decodeURIComponent(session[1]!);
       if (session[2]) return { name: "agentRun", agentId, sessionId, runId: decodeURIComponent(session[2]) };
-      return { name: "agentSession", agentId, sessionId };
+      const draft = sessionId === "new" ? params.get("draft")?.slice(0, 2000) : undefined;
+      return { name: "agentSession", agentId, sessionId, ...(draft ? { draft } : {}) };
     }
     if (tail === "") return { name: "agent", agentId, screen: "detail" };
   }

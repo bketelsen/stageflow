@@ -340,11 +340,11 @@ function Timeline({ detail, now }: { detail: AgentSessionDetail; now: number }) 
   );
 }
 
-function SessionView({ agent, sessionId }: { agent: AgentDetail; sessionId: string | null }) {
+function SessionView({ agent, sessionId, draft }: { agent: AgentDetail; sessionId: string | null; draft?: string }) {
   const agentId = agent.agent.id;
   // Pin even the default project while a first reply is streaming.
   const project = getSurfaceScope("agents") ?? null;
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(draft ?? "");
   const [streaming, setStreaming] = useState<{ prompt: string; reply: string; preview: { phase: "skeleton" | "error"; message?: string } | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [deciding, setDeciding] = useState(false);
@@ -722,12 +722,12 @@ function SessionView({ agent, sessionId }: { agent: AgentDetail; sessionId: stri
   );
 }
 
-export function AgentSessionPage({ agentId, sessionId }: { agentId: string; sessionId: string }) {
+export function AgentSessionPage({ agentId, sessionId, draft }: { agentId: string; sessionId: string; draft?: string }) {
   const { detail, loading, error, missing } = useAgentDetail(agentId);
   if (!detail) return <AgentLoadError loading={loading} error={error} missing={missing} />;
   return (
     <ConsoleSandboxProvider>
-      <SessionView key={sessionId} agent={detail} sessionId={sessionId === "new" ? null : sessionId} />
+      <SessionView key={sessionId} agent={detail} draft={draft} sessionId={sessionId === "new" ? null : sessionId} />
     </ConsoleSandboxProvider>
   );
 }

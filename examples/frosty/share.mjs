@@ -4,13 +4,14 @@ import path from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { parse, stringify } from "yaml";
+import { daily, onboard } from "./daily.mjs";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: { "with-overview": { type: "boolean" }, replace: { type: "boolean" } },
 });
 const [action, first, second, model] = positionals;
-const [folder, project] = ["overview", "readers"].includes(action) ? [second, first] : [first, second];
+const [folder, project] = ["overview", "readers", "daily"].includes(action) ? [second, first] : [first, second];
 const base = process.env.STAGEFLOW_URL || "http://127.0.0.1:3847";
 const token = process.env.STAGEFLOW_CONTROL_TOKEN;
 const headers = token ? { Authorization: `Bearer ${token}` } : {};
@@ -60,12 +61,12 @@ async function unpack() {
   };
 }
 
-async function request(route, body) {
+async function request(route, body, method = "POST") {
   const url = new URL("/api/" + route, base);
   url.searchParams.set("project_root", path.resolve(project));
   const response = await fetch(url, {
     headers: { ...headers, "Content-Type": "application/json" },
-    ...(body ? { method: "POST", body: JSON.stringify(body) } : {}),
+    ...(body ? { method, body: JSON.stringify(body) } : {}),
   });
   const result = await response.json();
   if (!response.ok) throw new Error(result.message ?? result.error ?? result.code ?? response.statusText);
@@ -176,51 +177,72 @@ async function readers() {
   const { agents } = await request("agents");
   const definition = parse(current.yaml);
   const attachment = {
-    id: reader.id, grants: [{ id: "file_workspace_frosty_issues_cleared", root: "workspace", path: ".frosty-issues/cleared" }],
+    id: reader.id, grants: [{ id: "file_workspace_sf_private_issues_cleared", root: "workspace", path: ".sf-private/issues/cleared" }],
   };
   const previous = definition.tools?.functions?.find(f => f.id === reader.id);
-  if (previous && !isDeepStrictEqual(previous, attachment)) throw new Error("Review the local read_issue attachment.");
+  const legacy = value => JSON.parse(JSON.stringify(value).replaceAll(".sf-private/issues/", ".frosty-issues/")
+    .replaceAll("file_workspace_sf_private_issues_", "file_workspace_frosty_issues_"));
+  const upgrade = isDeepStrictEqual(previous, legacy(attachment));
+  if (previous && !upgrade && !isDeepStrictEqual(previous, attachment)) throw new Error("Review the local read_issue attachment.");
+  let researchUpdate;
   const installed = agents.some(a => a.id === research.id);
   if (installed) {
     const existing = await request("agents/" + research.id);
     const { model, enabled, web_chat, ...local } = parse(existing.yaml);
     const { web_chat: off, ...expected } = research;
+    if (isDeepStrictEqual(local.tools, legacy(expected.tools))) {
+      local.tools = expected.tools;
+      researchUpdate = { definition: { ...parse(existing.yaml), tools: expected.tools }, baseRevision: existing.agent.revision };
+    }
     if (existing.definition.web_chat.enabled || !isDeepStrictEqual(local, expected)) {
       throw new Error("Review the local Frosty Research definition.");
     }
   }
+  // Only migrate the two unmodified readers from the original single-owner cache.
+  const oldSource = {
+    read_issue: "6cee911a0a2da16627674e2562beaa81ca63847c524b7ec42d637dc664973c9a",
+    research_issue: "a7b5b45913421c928a4d8f67c900da6775278e348014fb50b9f99269115db51c",
+  };
+  const saves = [];
   for (const fn of [reader, {
     ...reader, id: "research_issue", tool_name: "research_issue", name: "Research a watched GitHub issue",
-    source: reader.source.replaceAll(".frosty-issues/cleared", ".frosty-issues/research"),
+    source: reader.source.replaceAll(".sf-private/issues/cleared", ".sf-private/issues/research"),
   }]) {
     if (functions.some(f => f.id === fn.id)) {
       const existing = await request("functions/" + fn.id);
       const { capabilities, bindings, ...local } = existing.definition;
-      if (!isDeepStrictEqual(local, { timeout_ms: 5000, ...fn })) throw new Error("Review the local " + fn.id + " function.");
+      const expected = { timeout_ms: 5000, ...fn };
+      if (isDeepStrictEqual(local, expected)) continue;
+      if (createHash("sha256").update(local.source).digest("hex") !== oldSource[fn.id] ||
+          !isDeepStrictEqual(local, { ...expected, source: local.source })) throw new Error("Review the local " + fn.id + " function.");
+      saves.push(() => request("functions/" + fn.id, { definition: fn, baseRevision: existing.revision }, "PUT"));
     } else {
-      await request("functions", { definition: fn });
+      saves.push(() => request("functions", { definition: fn }));
     }
   }
+  for (const save of saves) await save();
   const probe = await request("functions/read_issue/test", {
     real: true, input: { input: { key: "frostyard/probe:0", ref: "probe", snapshot: "probe" } },
   });
   if (!probe.ok && probe.code !== "not_found") throw new Error("Issue cache inaccessible (" + probe.code + "). Use a project outside Stageflow home and check Host file access.");
   if (!installed) await request("agents", { definition: { ...research, model: definition.model } });
-  if (!previous) {
+  if (researchUpdate) await request("agents/" + research.id + "/save", researchUpdate);
+  if (!previous || upgrade) {
     definition.tools ??= {};
     definition.tools.functions ??= [];
-    definition.tools.functions.push(attachment);
+    if (upgrade) Object.assign(previous, attachment);
+    else definition.tools.functions.push(attachment);
     await request("agents/frosty/save", { definition, baseRevision: current.agent.revision });
   }
   console.log("Attached read_issue to Frosty. Review and enable Frosty Research separately.");
 }
 
 async function main() {
-  const counts = { readers: [2], sample: [2], inspect: [2], export: [3], install: [3, 4], overview: [2, 3], activate: [3] };
+  const counts = { daily: [2], onboard: [3], readers: [2], sample: [2], inspect: [2], export: [3], install: [3, 4], overview: [2, 3], activate: [3] };
   if (!Object.hasOwn(counts, action) || !counts[action].includes(positionals.length) ||
       positionals.some((value) => !value.trim()) || (values["with-overview"] && action !== "export") ||
-      (values.replace && action !== "activate" && action !== "overview")) {
-    throw new Error("Use sample DIR, readers PROJECT, inspect DIR, export DIR PROJECT [--with-overview], install DIR PROJECT [MODEL], activate DIR PROJECT [--replace] or overview PROJECT [--replace].");
+      (values.replace && action !== "activate" && action !== "overview" && action !== "daily")) {
+    throw new Error("Use sample DIR, readers PROJECT, daily PROJECT [--replace], onboard FILE PROJECT, inspect DIR, export DIR PROJECT [--with-overview], install DIR PROJECT [MODEL], activate DIR PROJECT [--replace] or overview PROJECT [--replace].");
   }
   if (action === "readers") return readers();
   if (action === "sample") {
@@ -244,6 +266,8 @@ async function main() {
     await client.connect(new StreamableHTTPClientTransport(new URL("/mcp?toolsets=tables,artifacts", base), {
       requestInit: { headers },
     }));
+    if (action === "daily") return await daily(call, request, path.resolve(project), values.replace);
+    if (action === "onboard") return await onboard(call, JSON.parse(await readFile(folder, "utf8")));
     if (action === "overview" || action === "activate") return await overview(call);
     if (action === "export") {
       const { definition } = await request("agents/frosty");

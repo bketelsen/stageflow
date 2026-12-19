@@ -83,16 +83,43 @@ Run one import at a time per project. Each successful repository gets one write 
 - Filter by that `snapshot` for current details. Follow `next_key` until absent. A run records the branch filter, commit and conclusion or current status. It does not establish whether a PR is ready to merge.
 - Use the `ref` field and `url` to identify an item. Each repository uses one summary row and reuses up to 110 detail slots. Slots left over from a longer page become empty `stale` rows. Never use a slot key as a finding key. Disappearance from a page does not establish closure. A report bound to the table sees only its first page, so check for partial results.
 
+## Set up a daily review
+
+Keep a local JSON file outside the project. Choose the exact repositories, base branches, checks and visibility yourself. For example, save this as `targets.json` and set `TARGETS` to its absolute path.
+
+```json
+[
+  {"repo": "frostyard/snosi", "branch": "main", "check": "make verify"},
+  {"repo": "example/internal", "branch": "stable", "check": "npm test", "private": true}
+]
+```
+
+```bash
+node examples/frosty/share.mjs onboard "$TARGETS" "$SOURCE"
+node examples/frosty/share.mjs daily "$SOURCE"
+node examples/frosty/github.mjs --due "$SOURCE" --targets "$TARGETS"
+```
+
+Onboarding enables new watches hourly. It preserves existing watch settings, including pauses, and records branch and check in `delivery_targets`. Changing either clears previous baseline evidence. Removing an entry stops collection on the next invocation with that list. Pause old rows to keep the dashboard current. Neither the table nor the dashboard authorizes execution. Only the local list controls collection. Keep secrets out of checks.
+
+With `--targets`, supply `FROSTY_GITHUB_TOKEN` to the collector for private repositories or higher API limits. Prefer read access to metadata, issues and Actions for just those repositories. The collector checks the repository name and visibility before fetching issues. It sends this token only to GitHub. Shared project tables contain activity metadata for private repositories too. Adding `--screen-issues` immediately after `--due` sends **private as well as public** issue titles and bodies to Jev. Get permission first and follow the reader setup below. Use this same command in the [hourly timer](#ask-frosty-to-watch-repositories).
+
+Open **Frosty · Daily review** under Artifacts. The eight table views refresh on opening and every minute while visible. They label partial pages. Filter watches by attention or show all. Actions open editable drafts in a new Frosty conversation in this project. Review the message before sending. Ask what fits this week, which evidence is missing or which checks need attention. Only the operator adopts proposals.
+
+`daily` creates missing tables and attaches eight display functions with no grants or chat tools. Rerun after an interruption. Review local differences before using `daily "$SOURCE" --replace` to replace the view. Local function conflicts require reconciliation. The drafts card shows model choices when recorded. The history card reads operator receipts from `delivery_history` keyed by approval, with string fields `draft`, `repo`, `coder`, `reviewer`, `status`, `url`, `reviewed_commit` and `updated_at`. The standalone delivery and publish commands below leave recording these receipts to the operator. An empty history only means no receipts are recorded.
+
 ## Read issue titles and bodies
 
-Choose a registered project outside Stageflow home. The default workspace is protected from file grants. Run the collector beside the Host as the same OS user with the same absolute project path. Reserve `.frosty-issues/` for disposable cache files. Exclude it from Git and sharing before the first import. Other processes with workspace access can see the cache.
+Choose a registered project outside Stageflow home. The default workspace is protected from file grants. Run the collector beside the Host as the same OS user with the same absolute project path. Reserve `.sf-private/issues/` for disposable cache files. Exclude it from Git and sharing before the first import. Other processes with workspace access can see the cache.
+
+**Upgrading from the original issue reader** — Pause the collector, move the old `.frosty-issues` outside the project, exclude `/.sf-private/` in Git and upgrade the Host. Rerun `readers` to migrate the original unchanged functions and attachments. It retains the local models and enablement. Review conflicts locally. Collect once without `--due` to populate the new cache. Confirm both readers in fresh conversations before retiring the old cache and resuming the timer.
 
 1. Review the [reader](read_issue.function.yaml), the [research agent](frosty_research.agent.yaml) and the issue instructions in the [starter](../../tests/fixtures/agents/frosty.agent.yaml). Update older Frosty instructions, removing any claim that titles are unavailable.
 2. Run `node examples/frosty/share.mjs readers "$SOURCE"` once. It creates two functions from the same source with different read paths, creates a disabled Frosty Research using Frosty's local model and attaches only `read_issue` to Frosty. These are separate saves. Retry an interrupted install to reuse matching resources. A conflicting local definition needs review. Enable Frosty Research in the console. Keep public chat off.
 3. Supply `TYPESAFE_API_KEY` to the collector through the environment. Run `node examples/frosty/github.mjs --screen-issues "$SOURCE" snosi firn chairlift`. For ongoing collection insert `--screen-issues` after `--due` in the worker. The default collector never calls Jev and removes prior local issue text on refresh.
 4. In a fresh chat, ask Frosty to read a specific issue, compare its claims to the portfolio and suggest a first check. Use Frosty Research for flagged or unavailable verdicts. Bring your conclusions back in your own words.
 
-Screening sends a sampled public issue’s full title and body together to TypeSafe Jev. The collector reuses a cleared or flagged verdict while the issue ref, title, body, model, question and threshold match the previous pass. Unclassified issues get another chance on the next refresh. It sends no portfolio, conversation, token for the Host or other project data. API charges may apply. The collector skips PRs. It stores the screening label on the issue row. Both readers match the row's slot, issue ref and snapshot to the cache. A refresh interrupted between file and table writes can make a page unavailable until the next import.
+Screening sends a sampled issue’s full title and body together to TypeSafe Jev. The collector reuses a cleared or flagged verdict while the issue ref, title, body, model, question and threshold match the previous pass. Unclassified issues get another chance on the next refresh. It sends no portfolio, conversation, token for the Host or other project data. API charges may apply. The collector skips PRs. It stores the screening label on the issue row. Both readers match the row's slot, issue ref and snapshot to the cache. A refresh interrupted between file and table writes can make a page unavailable until the next import.
 
 - **Cleared** requires Jev's explicit cleared choice with at least 0.70 confidence. Only these issues enter Frosty's read directory.
 - **Flagged** or **unclassified** text stays in the Research directory. Research can read all sampled issues and project tables. It has no tool for writes, publication, networking or delivery. A missing key, ambiguous answer, request failure, timeout or input over 24,000 serialized characters leaves the issue unclassified. Each repository gets up to 30 seconds of screening, with ten seconds per request.
@@ -102,7 +129,7 @@ Screening sends a sampled public issue’s full title and body together to TypeS
 
 Ask “Given our goals and what’s happening across the repositories, what should we investigate this week?” The [starter](../../tests/fixtures/agents/frosty.agent.yaml) asks Frosty to propose one concrete check, cite current evidence, explain which goal and repositories it touches, and state what remains uncertain. Existing agents can copy the weekly investigation paragraph into their instructions.
 
-The regular GitHub import extracts two clues from each issue and PR title without saving the title in the table. `mentions` lists up to five other Frostyard repository names found in the project inventory. `topics` uses a small fixed vocabulary in [github.mjs](github.mjs). Matching ignores case and treats punctuation as word breaks. A match can be coincidental. Confirm the issue and check recorded relationships before drawing conclusions. A fresh import picks up newly added inventory names. No additional GitHub requests or watch permissions are needed.
+The regular GitHub import extracts two clues from each issue and PR title without saving the title in the table. `mentions` lists up to five other repository names (full owner/name across owners) found in the project inventory. `topics` uses a small fixed vocabulary in [github.mjs](github.mjs). Matching ignores case and treats punctuation as word breaks. A match can be coincidental. Confirm the issue and check recorded relationships before drawing conclusions. A fresh import picks up newly added inventory names. No additional GitHub requests or watch permissions are needed.
 
 Recommendations are read-only. Ask Frosty to defer a specific issue with a reason and revisit condition. In a new chat ask the same planning question. Frosty consults `findings` by stable issue ref, link or problem key, even if the issue changes position in the GitHub page. A deferred item can warrant a reminder when the condition is met. Only the operator changes its disposition.
 

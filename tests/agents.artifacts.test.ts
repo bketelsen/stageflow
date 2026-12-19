@@ -747,6 +747,8 @@ ${source
     process.env.STAGEFLOW_HOME = home;
     resetGlobalStageflowHomeForTests();
     await mkdir(path.join(dir, "agents"), { recursive: true });
+    await mkdir(path.join(dir, ".sf-private"));
+    await writeFile(path.join(dir, ".sf-private", "internal.txt"), "internal");
     await writeFile(path.join(dir, "notes.md"), "hello note");
     await writeFile(path.join(dir, "agents", "helper.agent.yaml"), "id: helper\n");
     await writeFile(path.join(home, "secret.txt"), "secret");
@@ -772,7 +774,7 @@ ${source
     const ok = await tool.execute("call", { id: "note", kind: "static.text", title: "Note", path: "notes.md" });
     expect(ok.isError).toBeUndefined();
     expect(stored[0]?.bytes.toString("utf8")).toBe("hello note");
-    for (const rawPath of ["../secret.txt", home, path.join(home, "secret.txt"), "agents/helper.agent.yaml", "linked.txt"]) {
+    for (const rawPath of ["../secret.txt", home, path.join(home, "secret.txt"), "agents/helper.agent.yaml", "linked.txt", ".sf-private/internal.txt"]) {
       resetPublishPathBytesReadForTests();
       const before = stored.length;
       const denied = await tool.execute("call", { id: "note", kind: "static.text", title: "Note", path: rawPath });

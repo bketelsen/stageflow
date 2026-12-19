@@ -1,9 +1,9 @@
 const hour = 3_600_000;
-const columns = {
+export const watchColumns = {
   enabled: "boolean", every_hours: "number", min_prs: "number", min_failures: "number",
   last_pass: "string", last_success: "string", next_due: "string", error: "string", attention: "string",
 };
-const defaults = { enabled: false, every_hours: 24, min_prs: 1, min_failures: 1 };
+export const defaults = { enabled: false, every_hours: 24, min_prs: 1, min_failures: 1 };
 
 function reasons(plan, summary) {
   const flags = [];
@@ -15,12 +15,12 @@ function reasons(plan, summary) {
 export async function runWatches({ repositories, read, call, refresh, previous }) {
   const table = "github_watch";
   const plans = await read(table);
-  const save = (key, set) => call("write_table", { table, columns, rows: [{ key, set }] });
+  const save = (key, set) => call("write_table", { table, columns: watchColumns, rows: [{ key, set }] });
   const errors = [];
   for (const key of repositories) {
     const plan = plans.get(key);
     if (!plan) {
-      await call("write_table", { table, columns, rows: [{ key, set: {}, on_insert: defaults }] });
+      await call("write_table", { table, columns: watchColumns, rows: [{ key, set: {}, on_insert: defaults }] });
       continue;
     }
     if (plan.enabled !== true) {

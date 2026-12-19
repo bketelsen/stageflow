@@ -679,7 +679,7 @@ it("imports public Frostyard observations per repository without changing decisi
     expect(definition.web_chat.enabled).toBe(false);
     const main = (await agent(target)).definition;
     expect(main.tools.functions).toEqual([{
-      id: "read_issue", grants: [{ id: "file_workspace_frosty_issues_cleared", root: "workspace", path: ".frosty-issues/cleared" }],
+      id: "read_issue", grants: [{ id: "file_workspace_sf_private_issues_cleared", root: "workspace", path: ".sf-private/issues/cleared" }],
     }]);
     const page = async (args = {}, reader = "read_issue") => {
       const input = { key: imported[1].key, ref: imported[1].values.ref, snapshot: first.snapshot, ...args };
@@ -1486,4 +1486,82 @@ it("leaves a draft alone for push-only, skipped, absent or unavailable checks", 
   }
   const gh = vi.fn().mockRejectedValueOnce(new Error("GitHub unavailable"));
   await expect(readyAfterCi({ ...ciTrial(), gh })).rejects.toThrow("GitHub unavailable");
+});
+
+it("shows the daily review with advisory plans, watch health and local targets without overwriting pauses", async () => {
+  const { host, target, sample, share, agent, table, close } = await setup();
+  try {
+    await share("sample", sample);
+    await share("install", sample, target, "local/test");
+    const file = path.join(sample, "targets.json");
+    await writeFile(file, JSON.stringify([
+      { repo: "alpha/Demo", branch: "main", check: "make verify" },
+      { repo: "other/demo", branch: "stable", private: true, check: "make test" },
+    ]));
+    await share("onboard", file, target);
+    await table(target, "write_table", { table: "github_watch", rows: [
+      { key: "alpha/demo", set: { enabled: false } },
+      { key: "other/demo", set: { attention: "" } },
+    ] });
+    await table(target, "write_table", { table: "delivery_targets", rows: [
+      { key: "alpha/demo", set: { baseline: "Passed", checked_at: "today" } },
+      { key: "other/demo", set: { baseline: "Passed", checked_at: "today", branch: "previous" } },
+    ] });
+    await share("onboard", file, target);
+    expect((await table(target, "read_table", { table: "delivery_targets" })).rows).toMatchObject([
+      { values: { baseline: "Passed", checked_at: "today" } }, { values: { baseline: "", checked_at: "" } },
+    ]);
+    await share("daily", target);
+    const first = await agent(target);
+    await share("daily", target);
+    expect((await agent(target)).agent.revision).toBe(first.agent.revision);
+    expect(first.definition.tools.functions.every((f: { chat: boolean }) => !f.chat)).toBe(true);
+    await table(target, "write_table", { table: "milestones", rows: [
+      { key: "demo/m1", set: { status: "proposed", title: "Measure the change", acceptance: "Compare before and after" } },
+    ] });
+    const key = "agent:frosty/daily";
+    const view = await mcpCall(host.url, "get_artifact", { project_root: target, key });
+    expect(view.payload.live.actions.map((a: { type: string }) => a.type)).toEqual(Array(4).fill("message"));
+    const result = await mcpCall(host.url, "refresh_artifact", { project_root: target, key });
+    expect(result.payload.errors).toEqual([]);
+    const values = result.payload.snapshots.map((s: { value: unknown }) => s.value);
+    expect(values).toContainEqual(expect.objectContaining({ active: 1, alerts: 1, rows: [expect.objectContaining({ key: "other/demo" })] }));
+    expect(JSON.stringify(values)).toContain("Compare before and after");
+    expect(JSON.stringify(values)).toContain("make test");
+  } finally {
+    await close();
+  }
+}, 30_000);
+
+it("collects private repos only by explicit visibility and keeps cross-owner readers separate", async () => {
+  const { collect } = await import("../examples/frosty/github.mjs");
+  const { host, target, table, close } = await setup();
+  const real = globalThis.fetch;
+  const seen: string[] = [];
+  vi.stubGlobal("fetch", async (input: string | URL | Request, options?: RequestInit) => {
+    const req = input instanceof Request ? input : new Request(input, options);
+    const { origin, pathname } = new URL(req.url);
+    if (origin === new URL(host.url).origin) return real(req);
+    expect(origin).toBe("https://api.github.com");
+    seen.push(pathname);
+    expect(req.headers.get("authorization")).toBe("Bearer github-only");
+    if (pathname.endsWith("/issues")) return Response.json([{ title: "private issue", body: "report", number: 1, state: "open" }]);
+    if (pathname.endsWith("/runs")) return Response.json({ workflow_runs: [] });
+    return Response.json({ full_name: "Other/demo", default_branch: "stable", private: true });
+  });
+  try {
+    const github = { token: "github-only", privateRepos: new Set<string>() };
+    const run = () => collect(target, ["Other/Demo"], host.url, "host-only", false, {}, github);
+    await expect(run()).rejects.toThrow("visibility");
+    expect(seen).toEqual(["/repos/other/demo"]);
+    github.privateRepos.add("other/demo");
+    await run();
+    const rows = (await table(target, "read_table", { table: "github" })).rows;
+    expect(rows[1].values).toMatchObject({ ref: "other/demo#1", screening: "unclassified" });
+    expect(JSON.stringify(rows)).not.toContain("private issue");
+    expect(await readdir(path.join(target, ".sf-private/issues/research"))).toEqual(["other+demo-0.json"]);
+  } finally {
+    vi.unstubAllGlobals();
+    await close();
+  }
 });

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { deleteArtifact, type ArtifactDataResponse, type ArtifactLiveView } from "../../api/artifacts";
 import { agentsApi } from "../../api/agents";
-import { agentSessionPath, artifactDetailPath, artifactsPath, navigate } from "../../routes";
+import { agentDraftPath, agentSessionPath, artifactDetailPath, artifactsPath, navigate } from "../../routes";
 import { MODAL_SCRIM_PT, OVERLAY_SCRIM_CLASS } from "../overlay/overlayScrimClasses";
 import { useResource } from "../agents/model/hooks";
 import { relativeTime } from "../agents/model/format";
@@ -324,6 +324,8 @@ export function ArtifactDetailView({
   liveHtml?: LiveHtmlFrameProps | null;
 }) {
   const refresh = live && !historicalSnapshots && preview?.mode !== "unavailable" ? onRefresh : undefined;
+  const chat = !viewing && !historicalSnapshots && preview?.mode !== "unavailable" ? meta.chat : undefined;
+  const drafts = live?.actions?.filter(action => action.type === "message" && !action.template.includes("{{")) ?? [];
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--sf-ground)]">
       <PageHeader
@@ -342,6 +344,17 @@ export function ArtifactDetailView({
       />
       <div className="flex min-h-0 flex-1">
         <main className="min-w-0 flex-1 overflow-auto px-5 py-4">
+          {chat && drafts.length > 0 ? (
+            <nav className="mb-4 flex flex-wrap items-center gap-2" aria-label="Start a conversation">
+              <span className="text-xs text-[var(--sf-text-2)]">Draft a message to {chat.agentId}</span>
+              {drafts.map(action => (
+                <a key={action.id} title={action.template} href={`#${agentDraftPath(chat.agentId, chat.projectRoot, action.template)}`}
+                  className="rounded-md border border-[var(--sf-hairline-strong)] bg-[var(--sf-raised)] px-2.5 py-1 text-xs text-[var(--sf-text-1)] hover:underline">
+                  {action.label}
+                </a>
+              ))}
+            </nav>
+          ) : null}
           <ArtifactViewContent
             density="page"
             meta={meta}
