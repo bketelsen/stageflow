@@ -75,7 +75,7 @@ Ask Frosty “Which projects have open pull requests? Link them. Which recent ru
 
 The script makes three anonymous GitHub GETs per repository. It collects repository metadata, up to 100 most recently updated open issues and PRs combined, and up to ten recent Actions runs filtered by the repository’s default branch. The counts cover runs, including repeat workflows. They do not summarize checks for each PR. No GitHub credentials, checkout, agent tools or schedule are needed for collection. GitHub rate limits apply.
 
-Frosty can patch any project table and publish reports. To keep normal decisions automatic, the importer excludes issue and PR titles, bodies, comments, logs, workflow names and contributor branch names. It keeps identifiers, source links, GitHub statuses and the repository’s configured default branch. If you extend it to include public prose, use a read-only agent in a separate project or put `stageflow.write_table` and `publish_artifact` on ask-first and review other write grants. An instruction alone cannot enforce this boundary.
+Frosty can patch project tables and publish reports. The shared tables contain identifiers, links, GitHub statuses, the default branch and keyword hints. They exclude contributor prose, comments, logs, workflow names and fork branch names. Full issue text is [optional](#read-issue-titles-and-bodies).
 
 Run one import at a time per project. Each successful repository gets one write to the project’s `github` table. The importer leaves `findings` alone. If GitHub fails, that repository keeps its previous snapshot and the command stops. Earlier repositories may already have updated. Rerun with the remaining names.
 
@@ -83,15 +83,36 @@ Run one import at a time per project. Each successful repository gets one write 
 - Filter by that `snapshot` for current details. Follow `next_key` until absent. A run records the branch filter, commit and conclusion or current status. It does not establish whether a PR is ready to merge.
 - Use the `ref` field and `url` to identify an item. Each repository uses one summary row and reuses up to 110 detail slots. Slots left over from a longer page become empty `stale` rows. Never use a slot key as a finding key. Disappearance from a page does not establish closure. A report bound to the table sees only its first page, so check for partial results.
 
+## Read issue titles and bodies
+
+For a local Host, run the collector beside it with the same absolute project path. Reserve `.frosty-issues/` for disposable cache files. Exclude it from Git and sharing before the first import. Other processes with workspace access can see the cache.
+
+1. Review the [reader](read_issue.function.yaml), the [research agent](frosty_research.agent.yaml) and the issue instructions in the [starter](../../tests/fixtures/agents/frosty.agent.yaml). Update older Frosty instructions, removing any claim that titles are unavailable.
+2. Run `node examples/frosty/share.mjs readers "$SOURCE"` once. It creates two functions from the same source with different read paths, creates a disabled Frosty Research using Frosty's local model and attaches only `read_issue` to Frosty. These are separate saves. Review existing definitions before retrying an interrupted install. Enable Frosty Research in the console. Keep public chat off.
+3. Supply `TYPESAFE_API_KEY` to the collector through the environment. Run `node examples/frosty/github.mjs --screen-issues "$SOURCE" snosi firn chairlift`. For ongoing collection insert `--screen-issues` after `--due` in the worker. The default collector never calls Jev or caches prose.
+4. In a fresh chat, ask Frosty to read a specific issue, compare its claims to the portfolio and suggest a first check. Use Frosty Research for flagged or unavailable verdicts. Bring your conclusions back in your own words.
+
+Screening sends a sampled public issue’s full title and body together to TypeSafe Jev. The collector reuses a cleared or flagged verdict while the issue ref, title, body, model, question and threshold match the previous pass. Unclassified issues get another chance on the next refresh. It sends no portfolio, conversation, token for the Host or other project data. API charges may apply. The collector skips PRs. It stores the screening label on the issue row. Both readers match the row's slot, issue ref and snapshot to the cache. A refresh interrupted between file and table writes can make a page unavailable until the next import.
+
+- **Cleared** requires Jev's explicit cleared choice with at least 0.70 confidence. Only these issues enter Frosty's read directory.
+- **Flagged** or **unclassified** text stays in the Research directory. Research can read all sampled issues and project tables. It has no tool for writes, publication, networking or delivery. A missing key, ambiguous answer, request failure, timeout or input over 24,000 serialized characters leaves the issue unclassified. Each repository gets up to 30 seconds of screening, with ten seconds per request.
+- Each page carries a warning and XML-escaped title and body inside `<untrusted_external_text>`. The model can still be misled. A false clearance exposes an agent with write tools to that text. Verify important conclusions against the source. Revoking access or changing a verdict cannot erase earlier chat history. Start a fresh chat when context changes.
+
 ## Ask what to investigate this week
 
 Ask “Given our goals and what’s happening across the repositories, what should we investigate this week?” The [starter](../../tests/fixtures/agents/frosty.agent.yaml) asks Frosty to propose one concrete check, cite current evidence, explain which goal and repositories it touches, and state what remains uncertain. Existing agents can copy the weekly investigation paragraph into their instructions.
 
-The regular GitHub import extracts two clues from each issue and PR title without saving the title. `mentions` lists up to five other Frostyard repository names found in the project inventory. `topics` uses a small fixed vocabulary in [github.mjs](github.mjs). Matching ignores case and treats punctuation as word breaks. A match can be coincidental. Confirm the issue and check recorded relationships before drawing conclusions. A fresh import picks up newly added inventory names. No additional GitHub requests or watch permissions are needed.
+The regular GitHub import extracts two clues from each issue and PR title without saving the title in the table. `mentions` lists up to five other Frostyard repository names found in the project inventory. `topics` uses a small fixed vocabulary in [github.mjs](github.mjs). Matching ignores case and treats punctuation as word breaks. A match can be coincidental. Confirm the issue and check recorded relationships before drawing conclusions. A fresh import picks up newly added inventory names. No additional GitHub requests or watch permissions are needed.
 
 Recommendations are read-only. Ask Frosty to defer a specific issue with a reason and revisit condition. In a new chat ask the same planning question. Frosty consults `findings` by stable issue ref, link or problem key, even if the issue changes position in the GitHub page. A deferred item can warrant a reminder when the condition is met. Only the operator changes its disposition.
 
 The agent weighs evidence in conversation. It can miss a relationship, especially when a title lacks useful keywords or a repository has no recent observations. An absence of signals is not a clean bill of health. The portfolio guides recommendations without changing dispatch, approvals or repository access.
+
+## Plan by outcome
+
+After a recommendation, ask “Propose a milestone for this issue. Which existing goal would it serve, what would prove it worked, and what would remain open if we merged a PR?” Ask to save the proposal if it is useful. In another chat, ask what changed and which evidence is still missing.
+
+Frosty uses ordinary project tables. `initiatives` connects an outcome to a knowledge ref, `milestones` records acceptance, evidence and possible prerequisites, and `milestone_links` connects work by stable ref and URL. A proposal grants no authority. Dependencies guide the conversation and never gate dispatch. Review priorities and capacity with the operator.
 
 ## Ask Frosty to watch repositories
 

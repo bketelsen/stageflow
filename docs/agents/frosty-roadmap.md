@@ -2,7 +2,7 @@
 
 Frosty helps an operator decide what matters across repositories, understand why, and deliver changes. A successful PR can leave the underlying goal unresolved. Keep that distinction visible in planning and reports.
 
-**Next user outcome** — Take one weekly recommendation and agree on the outcome it serves. Ask Frosty which milestone it advances, what would count as evidence, and what is still open after a PR merges. Start with one real initiative. Let dependencies guide the conversation without adding dispatch gates.
+**Next user outcome** — Open one dashboard and see the proposed initiative, the evidence still needed, the related issue and the next useful check. Move from there to the right conversation. Let the operator decide what to adopt, defer or draft. Keep dependencies advisory and approval tied to an exact delivery plan.
 
 | Order | Outcome | State |
 | --- | --- | --- |
@@ -10,9 +10,9 @@ Frosty helps an operator decide what matters across repositories, understand why
 | 2 | Observe GitHub activity and flag repositories needing attention | Working for watched repositories |
 | 3 | Implement approved specs, verify, correct, independently review and publish | Working pilot. A workstation operator dispatches the work. Humans merge. |
 | 4 | Explain repository purpose, overlapping groups, relationships, goals and decisions | [Live and advisory](../../examples/frosty/README.md#give-frosty-portfolio-context). Tested impact analysis and product direction in fresh chats. |
-| 5 | Discover and recommend work in context | [Working in chat](../../examples/frosty/README.md#ask-what-to-investigate-this-week). Uses sampled activity and title keywords. Tested with and without an earlier deferral. |
-| 6 | Plan by initiative, milestone and outcome | Next. Connect candidates to goals and prerequisites. Review objectives and capacity weekly. Track evidence separately from merge status. |
-| 7 | Make the dashboard and conversation actionable | Show direction, decisions, status and health together. Choose models per task or batch in chat, preview the exact plan, approve and dispatch from Stageflow. |
+| 5 | Discover and recommend work in context | [Working in chat](../../examples/frosty/README.md#ask-what-to-investigate-this-week). Uses sampled activity, deferrals, goals and [screened issue text](../../examples/frosty/README.md#read-issue-titles-and-bodies). Read-only Research covers flagged and unclassified issues. |
+| 6 | Plan by initiative, milestone and outcome | [First proposal saved](../../examples/frosty/README.md#plan-by-outcome). A fresh chat distinguished missing evidence from CI and merge status. Weekly capacity review and tracking real outcomes remain. |
+| 7 | Make the dashboard and conversation actionable | Next. Show direction, decisions, status and health together. Choose models per task or batch in chat, preview the exact plan, approve and dispatch from Stageflow. |
 | 8 | Share the application and generalize routines | Package definitions, preserve local edits on update and keep operational data and grants local. |
 
 ## Where to resume

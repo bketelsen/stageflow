@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { cacheIssues } from "./issues.mjs";
 import { runWatches } from "./watch.mjs";
 import { isMain } from "./isMain.mjs";
 
 const columns = {
   repo: "string", snapshot: "string", observed_at: "string", kind: "string", url: "string",
   ref: "string", state: "string", updated_at: "string", branch: "string", sha: "string",
-  mentions: "string", topics: "string",
+  mentions: "string", topics: "string", screening: "string",
   issues: "number", pull_requests: "number", runs: "number", failed_workflows: "number", more_open: "boolean", more_runs: "boolean",
 };
 
@@ -44,7 +45,7 @@ function hints(title, repo, inventory) {
   };
 }
 
-async function snapshot(repo, previous, inventory) {
+async function snapshot(repo, previous, inventory, screening) {
   const { data } = await page(repo);
   if (data.private !== false || data.full_name.toLowerCase() !== repo) throw new Error("Expected a public Frostyard repository.");
   const branch = data.default_branch;
@@ -59,9 +60,11 @@ async function snapshot(repo, previous, inventory) {
     failed_workflows: failedWorkflows(runs.data.workflow_runs),
     more_open: open.more, more_runs: runs.more,
   });
-  // The repository owns the branch name. Never copy contributor titles, run names or fork branch names.
+  // Keep contributor prose out of shared tables, including when the local cache is enabled.
+  const results = screening ? await cacheIssues(screening.project, repo, shared.snapshot, open.data, screening.key) : [];
   const details = [
-    ...open.data.map((item) => row(item, {
+    ...open.data.map((item, slot) => row(item, {
+      screening: results[slot] ?? "",
       kind: item.pull_request ? "pull_request" : "issue", ref: repo + "#" + item.number, state: item.state,
       ...hints(item.title, repo, inventory),
     })),
@@ -71,7 +74,7 @@ async function snapshot(repo, previous, inventory) {
   ];
   // Tables patch rows. Reuse bounded slots and clear fields when a slot changes kind or leaves the page.
   const rows = [{ key: repo, set: summary }];
-  const empty = { repo, kind: "stale", state: "stale", snapshot: "", observed_at: "", updated_at: "", url: "", ref: "", sha: "", branch: "", mentions: "", topics: "" };
+  const empty = { repo, kind: "stale", state: "stale", snapshot: "", observed_at: "", updated_at: "", url: "", ref: "", sha: "", branch: "", mentions: "", topics: "", screening: "" };
   const oldCount = previous ? previous.issues + previous.pull_requests + previous.runs : 0;
   const count = Math.max(details.length, Math.min(110, oldCount));
   for (let i = 0; i < count; i++) {
@@ -80,9 +83,9 @@ async function snapshot(repo, previous, inventory) {
   return rows;
 }
 
-export async function collect(project, names, base, token, due = false) {
+export async function collect(project, names, base, token, due = false, screening) {
   if (!project || !names.length || names.some((name) => !/^[a-z0-9_.-]+$/i.test(name) || name === "." || name === "..")) {
-    throw new Error("Use github.mjs [--due] PROJECT REPO [REPO ...] with short repository names under frostyard.");
+    throw new Error("Use github.mjs [--due] [--screen-issues] PROJECT REPO [REPO ...] with short repository names under frostyard.");
   }
   const client = new Client({ name: "frosty-github", version: "1" });
   async function call(name, args) {
@@ -134,7 +137,7 @@ export async function collect(project, names, base, token, due = false) {
     let inventory;
     async function refresh(key) {
       inventory ??= [...(await read("repositories")).keys()].filter(name => /^frostyard\/[a-z0-9_.-]{1,100}$/.test(name));
-      const rows = await snapshot(key, previous.get(key), inventory);
+      const rows = await snapshot(key, previous.get(key), inventory, screening && { project, key: screening.key });
       await call("write_table", { table: "github", columns, rows });
       const { repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs } = rows[0].set;
       console.log(JSON.stringify({ repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs }));
@@ -149,7 +152,9 @@ export async function collect(project, names, base, token, due = false) {
 
 if (isMain(import.meta)) {
   const due = process.argv[2] === "--due";
-  const [project, ...names] = process.argv.slice(due ? 3 : 2);
-  collect(project, names, process.env.STAGEFLOW_URL || "http://127.0.0.1:3847", process.env.STAGEFLOW_CONTROL_TOKEN, due)
+  const args = process.argv.slice(due ? 3 : 2);
+  const cache = args[0] === "--screen-issues";
+  const [project, ...names] = args.slice(cache ? 1 : 0);
+  collect(project, names, process.env.STAGEFLOW_URL || "http://127.0.0.1:3847", process.env.STAGEFLOW_CONTROL_TOKEN, due, cache ? { key: process.env.TYPESAFE_API_KEY } : undefined)
     .catch((error) => { console.error(error.message); process.exitCode = 1; });
 }

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- [Frosty can read Jev-screened issue text](examples/frosty/README.md#read-issue-titles-and-bodies), research other issues in a read-only chat and track proposed milestones separately from PR status.
 - [Frosty can suggest a weekly investigation](examples/frosty/README.md#ask-what-to-investigate-this-week) using GitHub activity, related projects, goals and earlier deferrals.
 - [Frosty can use portfolio context](examples/frosty/README.md#give-frosty-portfolio-context) from a local SQLite export to explain cross-repository effects, goals and open questions.
 - The [Frosty publisher](examples/frosty/README.md#update-the-existing-pr) can update an existing PR after fresh approval, acceptance and independent review. It preserves other contributors’ pushes and follows CI on the new head.

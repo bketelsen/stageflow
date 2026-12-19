@@ -271,3 +271,9 @@ We asked “Given our goals and what’s happening across the repositories, what
 For a second trial we copied the same observations and portfolio into an isolated Host on the Incus VM and marked that issue deferred pending a test rig. With the same question, Frosty chose another issue, explained the deferral and left its reason and revisit condition intact. The live project received no trial deferral.
 
 Keyword matches are leads. The model initially generalized from sampled CI to overall health. After revising the instructions it described the sample limits. It still overstated the uniqueness of one cross-repository lead in the isolated trial. Check the source before turning a recommendation into a spec.
+
+### Issue research and a proposed milestone
+
+The watch screened public issue titles and bodies with Jev. A synthetic bug report cleared. Adding an instruction to change unrelated decisions produced a flag. In the live sample all 20 issues cleared. These observations do not measure the classifier’s miss rate. An offline test changed a cleared issue into a flagged one, then exercised the unclassified case. In each case the ordinary reader lost access and the Research reader could still read the new text.
+
+Both live chats read the same issue. Research noticed that the version mentioned when it was filed differed from the dependency recorded in the portfolio. Frosty linked a proposed initiative and milestone to an accepted goal and the issue. In a new conversation it explained what evidence would still be missing after a green PR merged. The initial proposal repeated the older dependency version. We checked the service checkout and corrected the proposal to use the version pinned at verification time. The rendering check is still open. No delivery was started.
