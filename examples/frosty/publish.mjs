@@ -10,7 +10,11 @@ const execute = promisify(execFile);
 
 async function hostRead(route) {
   const token = process.env.STAGEFLOW_CONTROL_TOKEN;
-  const response = await fetch(new URL(route, process.env.STAGEFLOW_URL), {
+  const url = new URL(route, process.env.STAGEFLOW_URL);
+  if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    throw new Error("Use an HTTPS Stageflow URL or a loopback SSH tunnel.");
+  }
+  const response = await fetch(url, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     redirect: "error", signal: AbortSignal.timeout(30_000),
   });
@@ -58,18 +62,29 @@ async function verifiedCandidate({ plan, runs }, approval) {
 }
 
 async function publish(cwd, directory, plan, approval, candidate) {
-  const { repo, branch } = plan.target;
-  const remote = "git@github.com:" + repo + ".git";
+  const { repo, branch, push_to: pushTo, summary } = plan.target;
+  const crossRepo = pushTo.toLowerCase() !== repo.toLowerCase();
   const head = "frosty/" + approval;
   const ref = "refs/heads/" + head;
   const git = async (...args) => (await execute("git", args, { cwd })).stdout.trim();
-  const gh = async (...args) => (await execute("gh", ["pr", ...args, "--repo", repo], { cwd })).stdout.trim();
-  const tip = async name => (await git("ls-remote", "--refs", remote, name)).split("\t")[0];
-  const baseRef = "refs/heads/" + branch;
+  const api = async (...args) => JSON.parse((await execute("gh", ["api", "--hostname", "github.com", ...args], { cwd })).stdout);
+  const target = await api("repos/" + repo);
+  const source = crossRepo ? await api("repos/" + pushTo) : target;
+  if (crossRepo && (!source.fork || source.id === target.id || source.full_name.toLowerCase() !== pushTo.toLowerCase() ||
+      source.source?.id !== (target.source?.id ?? target.id))) {
+    throw new Error("The approved fork must be a distinct fork in the target repository network.");
+  }
+  const remote = "git@github.com:" + pushTo + ".git";
+  const tip = async () => (await git("ls-remote", "--refs", remote, ref)).split("\t")[0];
+  async function checkBase() {
+    await git("fetch", "--quiet", "--no-tags", "git@github.com:" + repo + ".git", "refs/heads/" + branch);
+    if (await git("merge-base", plan.base, "FETCH_HEAD").catch(() => "") !== plan.base) {
+      throw new Error("The target branch no longer contains the approved base. Preview again.");
+    }
+  }
 
   await git("init", "--bare", "--quiet");
-  await git("fetch", "--quiet", "--no-tags", remote, baseRef);
-  if (await git("rev-parse", "FETCH_HEAD") !== plan.base) throw new Error("Remote base moved. Preview again.");
+  await checkBase();
   // Read a bundle as data in a private bare repo. Never run Git or gh in the sender's checkout.
   const bundle = path.join(cwd, "candidate.bundle");
   await copyFile(path.join(directory, "candidate.bundle"), bundle);
@@ -78,27 +93,36 @@ async function publish(cwd, directory, plan, approval, candidate) {
     throw new Error("Bundle does not contain the reviewed commit on the approved base.");
   }
 
-  const fields = "baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,state,url";
+  const pulls = "repos/" + repo + "/pulls";
+  const [owner, name] = pushTo.split("/");
+  const label = owner + ":" + head;
   function confirm(pr) {
-    if (pr.state !== "OPEN" || pr.isCrossRepository || pr.baseRefName !== branch || pr.baseRefOid !== plan.base ||
-        pr.headRefName !== head || pr.headRefOid !== candidate) {
-      throw new Error("PR changed or closed. Inspect " + pr.url);
+    if (pr.state !== "open" || pr.base.repo.id !== target.id || pr.base.ref !== branch ||
+        pr.head.repo?.id !== source.id || pr.head.ref !== head || pr.head.sha !== candidate) {
+      throw new Error("PR changed or closed. Inspect " + pr.html_url);
     }
-    return pr.url;
+    return pr.html_url;
   }
-  const prs = JSON.parse(await gh("list", "--state", "all", "--head", head, "--json", fields));
-  const existing = prs.find(pr => !pr.isCrossRepository);
-  const current = await tip(ref);
+  const prs = await api(pulls + "?state=all&head=" + encodeURIComponent(label));
+  const existing = prs.find(pr => pr.head.repo?.id === source.id);
+  const current = await tip();
   if (current && current !== candidate) throw new Error("Publication branch already has another commit.");
-  if (existing) return confirm(existing);
+  if (existing) {
+    if (!current) throw new Error("Publication branch is missing. Inspect " + existing.html_url);
+    return confirm(existing);
+  }
   // The empty lease permits creation only, even if another writer raced the lookup.
   if (!current) await git("push", "--force-with-lease=" + ref + ":", remote, candidate + ":" + ref);
-  if (await tip(ref) !== candidate || await tip(baseRef) !== plan.base) {
-    throw new Error("Remote changed before draft creation. Inspect the publication branch.");
-  }
-  const url = await gh("create", "--draft", "--base", branch, "--head", head,
-    "--title", "Frosty: " + plan.key, "--body", `Reviewed candidate ${candidate} on ${plan.base}. Human merge required.`);
-  return confirm(JSON.parse(await gh("view", url, "--json", fields)));
+  if (await tip() !== candidate) throw new Error("Publication branch changed before draft creation.");
+  await checkBase();
+  const body = [
+    summary,
+    `Frosty ran the approved acceptance command in a clean checkout and obtained independent model review of ${candidate}.`,
+    `The change was developed against ${plan.base}. Check the diff and current CI before merging. A human decides whether to merge.`,
+  ].filter(Boolean).join("\n\n");
+  return confirm(await api(pulls, "-X", "POST", "-F", "draft=true", "-f", "base=" + branch,
+    "-f", "head=" + (crossRepo ? label : head), ...(crossRepo ? ["-f", "head_repo=" + name] : []),
+    "-f", "title=Frosty: " + plan.key, "-f", "body=" + body));
 }
 
 async function main() {

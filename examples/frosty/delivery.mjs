@@ -82,7 +82,7 @@ if [[ "$tree" == "$(git rev-parse ${base}^{tree})" ]]; then
   echo "No changes from approved base" >&2
   exit 1
 fi
-candidate=$(git -c user.name=Frosty -c user.email=frosty@localhost commit-tree "$tree" -p ${base} -m 'Frosty dry run')
+candidate=$(git -c user.name=Frosty -c user.email=frosty@localhost commit-tree "$tree" -p ${base} -m 'Frosty delivery candidate')
 git checkout --quiet --detach "$candidate"
 echo "$candidate"` },
     { id: "changes", type: "command", run: `git diff --name-status ${base} HEAD` },
@@ -221,24 +221,26 @@ async function main() {
     allowPositionals: true,
     options: {
       model: { type: "string" }, check: { type: "string" }, approve: { type: "string" },
+      fork: { type: "string" }, "public-summary": { type: "string" },
       "review-model": { type: "string" }, "publish-to": { type: "string" }, "base-branch": { type: "string" },
     },
   });
   const [project, source, key] = positionals;
   if (positionals.length !== 3 || !key || !values.model?.trim() || !values.check?.trim()) {
-    throw new Error("Use delivery.mjs PROJECT SOURCE KEY --model MODEL --check COMMAND [--review-model MODEL [--publish-to OWNER/REPO --base-branch BRANCH]] [--approve SHA256]");
+    throw new Error("Use delivery.mjs PROJECT SOURCE KEY --model MODEL --check COMMAND [--review-model MODEL [--publish-to OWNER/REPO --base-branch BRANCH [--fork OWNER/FORK] [--public-summary TEXT]]] [--approve SHA256]");
   }
   const project_root = await realpath(project);
   const repository = await realpath(await git(source, "rev-parse", "--show-toplevel"));
   const reviewer = values["review-model"];
   let target;
-  if (values["publish-to"] !== undefined || values["base-branch"] !== undefined) {
-    const repo = values["publish-to"], branch = values["base-branch"];
-    if (!reviewer || !repo || !branch || !/^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9_.-]*$/i.test(repo)) {
-      throw new Error("A draft PR needs --review-model, --publish-to OWNER/REPO and --base-branch BRANCH.");
+  if (["publish-to", "fork", "base-branch", "public-summary"].some(key => values[key] !== undefined)) {
+    const repo = values["publish-to"], branch = values["base-branch"], fork = values.fork;
+    const slug = /^[a-z0-9][a-z0-9-]*\/[a-z0-9_][a-z0-9_.-]*$/i;
+    if (!reviewer || !branch || !slug.test(repo) || (fork !== undefined && !slug.test(fork))) {
+      throw new Error("A draft PR needs --review-model, --publish-to OWNER/REPO and --base-branch BRANCH. Optional --fork takes OWNER/FORK.");
     }
     await git(repository, "check-ref-format", "refs/heads/" + branch);
-    target = { repo, branch };
+    target = { repo, branch, push_to: fork ?? repo, summary: values["public-summary"] };
   }
   const client = new Client({ name: "frosty-delivery", version: "1" });
   const token = process.env.STAGEFLOW_CONTROL_TOKEN;
