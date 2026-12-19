@@ -8,7 +8,7 @@ Frosty helps an operator decide what matters across repositories, understand why
 | --- | --- | --- |
 | 1 | Remember findings across chats, revise reports, schedule refreshes and restore data | Working |
 | 2 | Observe GitHub activity and flag repositories needing attention | [Add public watches directly in chat](../../examples/frosty/README.md#ask-frosty-to-watch-repositories). Watch-only repositories stay outside the delivery roster. |
-| 3 | Implement approved specs, verify, correct, independently review and publish | The operator worker follows approval through publication and CI. Humans merge. |
+| 3 | Implement approved specs, verify, correct, independently review and publish | The operator worker follows approval through publication and CI. The [publisher attaches screenshot evidence](../../examples/frosty/README.md#publish-screenshot-evidence) without spending coding attempts. Humans merge. |
 | 4 | Explain repository purpose, overlapping groups, relationships, goals and decisions | [Live and advisory](../../examples/frosty/README.md#give-frosty-portfolio-context). Tested impact analysis and product direction in fresh chats. |
 | 5 | Discover and recommend work in context | [Working in chat](../../examples/frosty/README.md#ask-what-to-investigate-this-week). Uses sampled activity, deferrals, goals and [screened issue text](../../examples/frosty/README.md#read-issue-titles-and-bodies). Read-only Research covers flagged and unclassified issues. |
 | 6 | Plan by initiative, milestone and outcome | [First proposal saved](../../examples/frosty/README.md#plan-by-outcome). A fresh chat distinguished missing evidence from CI and merge status. Capacity and evidence reviews are advisory. Reassess real outcomes after delivery. |

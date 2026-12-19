@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { text } from "node:stream/consumers";
 import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { evidenceFor, reviewContext, reviewInstructions, screenshotInstructions } from "./evidence.mjs";
 import { isMain } from "./isMain.mjs";
 
 const execute = promisify(execFile);
@@ -64,7 +66,7 @@ git diff --exit-code HEAD
 test "$(git rev-parse HEAD)" = "$candidate"`;
 }
 
-export function reviewedPipelines(model, reviewer, check, base) {
+export function reviewedPipelines(model, reviewer, check, base, legacy = false) {
   if (modelId(model) === modelId(reviewer)) throw new Error("Choose a different model for review. Check aliases and proxies.");
   const implement = pipeline(model, check);
   const stage = implement.stages[0];
@@ -112,13 +114,31 @@ solutions. Avoid prescribing an implementation. Use needs_scope if a new decisio
       verify: [{ id: "reviewed", type: "command", run: "git diff --exit-code HEAD && git rev-parse HEAD" }],
     }],
   };
+  if (!legacy) {
+    stage.system_prompt += "\n" + screenshotInstructions;
+    review.stages[0].system_prompt += "\n" + reviewInstructions;
+  }
   return { implement, review };
 }
 
+export function approvedPipelines(plan) {
+  const pipelines = legacy => reviewedPipelines(plan.model, plan.review_model, plan.check, plan.base, legacy);
+  let definitions = pipelines(false);
+  const legacy = digest(definitions) !== plan.pipeline_sha256;
+  if (legacy) definitions = pipelines(true);
+  if (digest(definitions) !== plan.pipeline_sha256) throw new Error("Use the approved pipeline version.");
+  return { definitions, legacy };
+}
+
 export async function launch(call, plan, approval, {
-  checkout, source = plan.repository, commit = plan.base, definition, goal = plan.spec, context,
+  checkout, source = plan.repository, commit = plan.base, definition, goal = plan.spec, context, resumeOnly = false,
 }) {
   const receipt = path.join(checkout, ".git", "frosty-run.json");
+  if (resumeOnly) {
+    const run = JSON.parse(await readFile(receipt, "utf8"));
+    if (run.approval !== approval || run.checkout !== checkout) throw Error("Mismatched delivery receipt.");
+    return run;
+  }
   try {
     await mkdir(checkout);
   } catch (error) {
@@ -132,7 +152,7 @@ export async function launch(call, plan, approval, {
     await git(checkout, "init", "--quiet");
     await git(checkout, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", source, commit);
     await git(checkout, "checkout", "--quiet", "--detach", commit);
-    if (await head(plan.repository) !== plan.base) throw new Error("Source HEAD moved. Preview the new base before running.");
+    if (!context?.previous_review && await head(plan.repository) !== plan.base) throw new Error("Source HEAD moved. Preview the new base before running.");
     submitted = true;
     const result = await call("start_run", {
       project_root: plan.project_root, pipeline: definition,
@@ -185,10 +205,11 @@ export function stageResult(run, attempts, stageId) {
     if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error("Missing candidate evidence for " + id);
     return sha;
   }
-  return { envelope, attempts: attempts.length, evidence };
+  return { envelope, attempts: attempts.length, evidence, attempt: latest.attempt, stage: stageId, runId: run.run_id };
 }
 
 export async function reviewedRun(call, plan, approval, directory, definitions, {
+  retryScreenshots = false, legacy = false,
   source = plan.repository, commit = plan.base, feedback, remaining = definitions.implement.stages[0].on_verify_fail.max_attempts,
 } = {}) {
   await mkdir(directory, { recursive: true });
@@ -199,22 +220,35 @@ export async function reviewedRun(call, plan, approval, directory, definitions, 
     implement.stages[0].on_verify_fail.max_attempts = remaining;
     const work = await launch(call, plan, approval, {
       checkout: path.join(directory, "implement-" + round), source, commit,
-      definition: implement, context: { feedback },
+      definition: implement, context: { feedback }, resumeOnly: retryScreenshots,
     });
     const done = await finish(call, work.runId, "implement");
     remaining -= done.attempts;
     const candidate = done.evidence("candidate");
     if (remaining < 0 || done.evidence("checked") !== candidate) throw new Error("Candidate or attempt budget changed.");
-    const review = await launch(call, plan, approval, {
+    let review = await launch(call, plan, approval, {
       checkout: path.join(directory, "review-" + round), source: work.checkout, commit: candidate,
       definition: definitions.review, goal: "Review the candidate against the approved spec.",
-      context: { candidate, ...(feedback ? { implementer_claims: done.envelope.summary } : {}) },
+      resumeOnly: retryScreenshots,
+      context: { candidate, ...(!legacy && reviewContext(done, work.runId)), ...(feedback ? { implementer_claims: done.envelope.summary } : {}) },
     });
-    const checked = await finish(call, review.runId, "review");
+    let checked = await finish(call, review.runId, "review");
     if (checked.evidence("reviewed") !== candidate) throw new Error("Reviewer changed the candidate.");
+    const record = { implementation: work.runId, review: review.runId, attempts: done.attempts, candidate };
+    if (retryScreenshots && remaining === 0 && checked.envelope.payload?.verdict === "changes_requested") {
+      review = await launch(call, plan, approval, {
+        checkout: path.join(directory, "publication-review"), source: work.checkout, commit: candidate,
+        definition: definitions.review, goal: "Review the candidate against the approved spec.",
+        context: { candidate, ...reviewContext(done, work.runId, review.runId) },
+      });
+      checked = await finish(call, review.runId, "review");
+      if (checked.evidence("reviewed") !== candidate) throw new Error("Reviewer changed the candidate.");
+      if (checked.envelope.payload?.verdict === "approve") evidenceFor(done, checked, true);
+      record.publication_review = review.runId;
+    }
     const verdict = checked.envelope.payload?.verdict;
     feedback = checked.envelope.summary;
-    rounds.push({ implementation: work.runId, review: review.runId, attempts: done.attempts, candidate, verdict, feedback });
+    rounds.push({ ...record, verdict, feedback });
     if (verdict !== "changes_requested" || remaining === 0) {
       return {
         approval, directory, rounds, verdict,
@@ -226,8 +260,8 @@ export async function reviewedRun(call, plan, approval, directory, definitions, 
   }
 }
 
-export function replayPlan(original, prior, { mode, repository, base, replay_candidate }) {
-  const pipelines = reviewedPipelines(original.model, original.review_model, original.check, base);
+export function replayPlan(original, prior, { mode, repository, base, replay_candidate }, legacy = false) {
+  const pipelines = reviewedPipelines(original.model, original.review_model, original.check, base, legacy);
   // A mechanical replay needs a fresh verdict and clean acceptance, but no implementation turn.
   pipelines.replay = structuredClone(pipelines.review);
   pipelines.replay.stages[0].verify.push(
@@ -272,7 +306,7 @@ export async function writeHandoff(plan, result, extra = {}) {
   const handoff = path.join(result.directory, "handoff");
   await mkdir(handoff, { recursive: true });
   await git(result.checkout, "bundle", "create", path.join(handoff, "candidate.bundle"), "HEAD", "^" + plan.base);
-  const runs = (result.rounds ?? []).map(({ implementation, review }) => ({ implementation, review }));
+  const runs = (result.rounds ?? []).map(({ implementation, review, publication_review }) => ({ implementation, review, publication_review }));
   await writeFile(path.join(handoff, "delivery.json"), JSON.stringify({ plan, runs, ...extra }));
   return handoff;
 }
@@ -309,11 +343,32 @@ async function main() {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     options: {
+      "retry-screenshots": { type: "boolean" }, "expected-commit": { type: "string" },
       receipt: { type: "boolean" }, model: { type: "string" }, check: { type: "string" }, approve: { type: "string" },
       fork: { type: "string" }, "public-summary": { type: "string" }, "draft-only": { type: "boolean" },
       "review-model": { type: "string" }, "publish-to": { type: "string" }, "base-branch": { type: "string" },
     },
   });
+  const failure = error => {
+    if (values.receipt && error.receipt) console.log(JSON.stringify({ failure: error.receipt }));
+    throw error;
+  };
+  if (values["retry-screenshots"]) {
+    const [{ plan, approval }] = JSON.parse(await text(process.stdin));
+    if (!plan.target || plan.mode !== "draft-pr" || approval !== values.approve || digest(plan) !== approval ||
+        plan.project_root !== await realpath(positionals[0])) throw Error("Expected the original PR approval.");
+    const { definitions, legacy } = approvedPipelines(plan);
+    const checkout = path.join(plan.project_root, ".frosty-dry-run-" + approval);
+    return withHost(async call => {
+      const result = await reviewedRun(call, plan, approval, checkout, definitions, { retryScreenshots: true, legacy });
+      if (result.reviewed_commit && values["expected-commit"] && result.reviewed_commit !== values["expected-commit"]) {
+        throw Error("Recovery changed the reviewed candidate.");
+      }
+      if (result.reviewed_commit) result.handoff = await writeHandoff(plan, result);
+      else process.exitCode = 1;
+      console.log(JSON.stringify(result, null, 2));
+    }).catch(failure);
+  }
   const [project, source, key] = positionals;
   if (positionals.length !== 3 || !key || !values.model?.trim() || !values.check?.trim()) {
     throw new Error("Use delivery.mjs PROJECT SOURCE KEY --model MODEL --check COMMAND [--review-model MODEL [--publish-to OWNER/REPO --base-branch BRANCH [--fork OWNER/FORK] [--public-summary TEXT] [--draft-only]]] [--approve SHA256]");
@@ -363,10 +418,7 @@ async function main() {
     }
     console.log(JSON.stringify(result, null, 2));
     if (reviewer !== undefined && !result.reviewed_commit) process.exitCode = 1;
-  }).catch(error => {
-    if (values.receipt && error.receipt) console.log(JSON.stringify({ failure: error.receipt }));
-    throw error;
-  });
+  }).catch(failure);
 }
 
 if (isMain(import.meta)) {

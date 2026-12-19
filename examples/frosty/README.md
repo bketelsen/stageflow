@@ -348,6 +348,16 @@ The publisher reads the run IDs and checks the original tasks, pipelines, attemp
 
 If interrupted, repeat the publisher command. It reuses the correct branch and open PR, and stops on a different head or a closed PR. The approved commit stays pinned to its original parent. CI and human reviewers assess compatibility with newer changes. If the target branch no longer contains the approved base, preview a new plan. The example creates unsigned commits. Check your signing and sign-off requirements before enabling publication. The publisher never merges.
 
+### Publish screenshot evidence
+
+When the spec asks for screenshots, the coder captures them locally. The reviewer checks the code and captures. A regression or missing capture can justify a correction. Uploading images, linking them and writing the PR description belong to the publisher. A GitHub failure leaves the reviewed commit available for retry.
+
+The stage puts public-ready PNGs in `$STAGEFLOW_STAGE_ARTIFACTS_DIR/screenshots/`, runs `sha256sum *.png > ../pr-screenshots.sha256` from there and lists the manifest in its envelope. The reviewer can package existing captures the same way and declare a public `pr-summary.md` artifact. The publisher prefers the review manifest, reads only named PNGs from that attempt and checks their signatures and hashes. Keep the set under 100 MiB. Check the images and summary for private information before sharing.
+
+The publisher pushes a separate, parentless `frosty-evidence/<candidate>` branch to the approved push repository. The PR shows up to four previews and a link to the full set pinned to the image commit. Keep this branch for as long as the links need to work. Its push can also trigger repository automation. A corrected replay can add new evidence to the update comment. Earlier links continue to describe the original commit.
+
+If an earlier review spent the last correction asking for links, the operator can run `frosty retry-screenshots DIGEST` for that single approved PR delivery. This reuses the saved spec, candidate, pipeline, verified checks and attempt counts even if the draft or source has moved. It requests one fresh independent verdict on that commit with the publication responsibilities clarified. It cannot start an implementation. The reviewer must approve and identify the images. A repeat follows the same review. If an approved review omitted the manifest or packaged invalid files, inspect its artifacts, move the completed `publication-review` directory aside and repeat `frosty retry-screenshots DIGEST`. This allows a replacement evidence review for the same candidate. For an upload or CI failure, repeat the normal publisher command. Leave the handoff and checkouts in place.
+
 ### Wait for CI and request human review
 
 New publication plans enable `target.ready_after_ci` by default. Add `--draft-only` before previewing to keep the PR in draft, for example when the repository only runs CI after a human marks it ready. Earlier approvals without this setting keep their draft-only behavior.

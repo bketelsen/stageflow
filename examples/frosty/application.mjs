@@ -18,7 +18,7 @@ const helpers = [
   "README.md", "application.mjs", "share.mjs", "daily.mjs", "isMain.mjs", "frosty_research.agent.yaml",
   "read_issue.function.yaml", "github.mjs", "githubMcp.mjs", "githubTools.mjs", "githubReruns.mjs", "watch.mjs", "issues.mjs", "portfolio.mjs", "operator.mjs", "frosty",
   "review.mjs", "frosty-pr-review.pipeline.yaml", "frosty_partner.agent.yaml",
-  "dispatch.mjs", "delivery.mjs", "publish.mjs", "replay.mjs", "ci.mjs", "overview.oui", "frosty_overview.function.yaml",
+  "dispatch.mjs", "delivery.mjs", "evidence.mjs", "publish.mjs", "replay.mjs", "ci.mjs", "overview.oui", "frosty_overview.function.yaml",
 ];
 const inventory = files => files.map(([name, bytes]) => createHash("sha256").update(bytes).digest("hex") + "  " + name + "\n").join("");
 
