@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { isMain } from "./isMain.mjs";
 
 const execute = promisify(execFile);
 async function git(cwd, ...args) {
@@ -315,7 +315,7 @@ async function main() {
   });
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (isMain(import.meta)) {
   main().catch((error) => {
     console.error(error.message);
     process.exitCode = 1;

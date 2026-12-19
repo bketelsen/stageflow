@@ -2,11 +2,11 @@ import { execFile } from "node:child_process";
 import { constants, copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { isDeepStrictEqual, parseArgs, promisify } from "node:util";
 import { parse } from "yaml";
 import { readyAfterCi } from "./ci.mjs";
 import { digest, reviewedPipelines, stageResult } from "./delivery.mjs";
+import { isMain } from "./isMain.mjs";
 
 const execute = promisify(execFile);
 
@@ -204,7 +204,7 @@ async function main() {
   }
 }
 
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (isMain(import.meta)) {
   main().catch(error => {
     console.error(error.message);
     process.exitCode = 1;

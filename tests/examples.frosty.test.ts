@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +14,20 @@ import { resetGlobalStageflowHomeForTests } from "../src/project/globalHome.js";
 import { mcpCall } from "./helpers/mcpCall.js";
 import { initTempGitRepo } from "./helpers/projectContext.js";
 import type { StageRunInput } from "../src/agent/port.js";
+
+it("runs the Frosty CLIs through a symlinked release directory", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "sf-frosty-release-"));
+  try {
+    const current = path.join(dir, "current");
+    await symlink(path.resolve("examples/frosty"), current, "junction");
+    for (const name of ["publish", "delivery", "github"]) {
+      await expect(promisify(execFile)(process.execPath, [path.join(current, name + ".mjs")]))
+        .rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("Use " + name + ".mjs") });
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 async function replaceFile(bundle: string, file: string, contents: string) {
   const sums = path.join(bundle, "SHA256SUMS");
