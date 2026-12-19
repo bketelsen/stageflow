@@ -241,3 +241,11 @@ Frosty produces one commit with the approved base as its only parent. We used `g
 For an authorized update, record the old head and new base, replay once per pair and repeat clean acceptance and independent review on the new commit. A mechanical replay costs no correction. A conflict or failing check gives the implementing model the evidence and its remaining in-scope corrections. A scope change still goes to the operator. Update only Frosty’s branch with a lease on the exact old head, then follow CI again. Stop if another contributor has changed the branch. Humans merge.
 
 The publisher currently reports base movement. It does not rewrite a published branch.
+
+### Live delivery and rebase preview
+
+The first live delivery used a private GitHub sandbox with a required check defined by a ruleset. The operator approved a README-only change. The local implementer completed it in one attempt, clean acceptance passed, and a second provider approved the same commit. The Host and the publisher ran on separate machines. Only the publisher interacted with GitHub.
+
+The push and pull request workflows both reported a job named `verify`. We observed the draft while the push job had passed and the PR job was still pending. GitHub recorded the PR job succeeding two seconds before the ready-for-review event. The PR remained open for a human. The [rebase preview](../../examples/frosty/README.md#preview-a-rebase) reported `current` and wrote no bundle.
+
+Separate offline tests advanced local Git remotes for both direct and fork PRs. The preview kept an unrelated change on the new base, reproduced the same commit ID on a second invocation and left the remote heads alone. A competing edit returned the conflicting path. A change already present on the new base needed no new commit. These tests exercised replay only. They did not authorize an update to the live branch.
