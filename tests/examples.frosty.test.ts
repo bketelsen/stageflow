@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,6 +12,8 @@ import { createHost } from "../src/host/index.js";
 import { LOCAL_OWNER } from "../src/owner/ownerScope.js";
 import { resetGlobalStageflowHomeForTests } from "../src/project/globalHome.js";
 import { mcpCall } from "./helpers/mcpCall.js";
+import { initTempGitRepo } from "./helpers/projectContext.js";
+import type { StageRunInput } from "../src/agent/port.js";
 
 async function replaceFile(bundle: string, file: string, contents: string) {
   const sums = path.join(bundle, "SHA256SUMS");
@@ -20,7 +23,7 @@ async function replaceFile(bundle: string, file: string, contents: string) {
   await writeFile(sums, lines.map((line) => line.endsWith("  " + file) ? digest + "  " + file : line).join("\n"));
 }
 
-async function setup() {
+async function setup(backend = scriptedFakeAgent([])) {
   const dir = await mkdtemp(path.join(tmpdir(), "sf-share-frosty-"));
   const source = path.join(dir, "source");
   const target = path.join(dir, "target");
@@ -30,7 +33,7 @@ async function setup() {
   vi.stubEnv("STAGEFLOW_MCP_STATELESS", "1");
   resetGlobalStageflowHomeForTests();
   await Promise.all([mkdir(source), mkdir(target)]);
-  const host = await createHost({ cwd: source, rootDir: source, listen: { port: 0 }, agent: scriptedFakeAgent([]) });
+  const host = await createHost({ cwd: source, rootDir: source, listen: { port: 0 }, agent: backend });
   await host.store.ensureProject(LOCAL_OWNER, source);
   await host.store.ensureProject(LOCAL_OWNER, target);
   const share = async (...args: string[]) => {
@@ -665,5 +668,85 @@ it("collects only due operator-listed watches, reuses saved results and honors r
   } finally {
     vi.unstubAllGlobals();
     await close();
+  }
+}, 30_000);
+
+it("runs an exact approved draft in a separate checkout and gives a failed check back to the implementer", async () => {
+  const attempts: StageRunInput[] = [];
+  const backend = scriptedFakeAgent(Array.from({ length: 8 }, () => ({
+    type: "emit" as const, envelope: { status: "success", payload: {}, summary: "candidate", artifacts: [] },
+  })));
+  const open = backend.openStage.bind(backend);
+  backend.openStage = (input) => {
+    attempts.push(input);
+    if (attempts.length === 2) writeFileSync(path.join(input.roots.cwd, "README"), "fixed\n");
+    if (attempts.length === 8) {
+      writeFileSync(path.join(input.roots.cwd, "slug.test.cjs"), "require('node:assert/strict').equal(require('./slug.cjs')('A'), 'a');\n");
+    }
+    return open(input);
+  };
+  const { host, target, table, close } = await setup(backend);
+  const repo = await initTempGitRepo();
+  const draft = (spec: string) => table(target, "write_table", {
+    table: "delivery_specs", columns: { spec: "string" }, rows: [{ key: "fix", set: { spec } }],
+  });
+  const check = "grep -qx fixed README || { echo expected-fixed >&2; exit 1; }";
+  const deliver = async (approval?: string, command = check) => {
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "examples/frosty/delivery.mjs", target, repo.root, "fix", "--model", "local/test", "--check", command,
+      ...(approval ? ["--approve", approval] : []),
+    ], { env: { ...process.env, STAGEFLOW_URL: host.url } });
+    return JSON.parse(stdout);
+  };
+  const git = async (cwd: string, ...args: string[]) => (await promisify(execFile)("git", args, { cwd })).stdout.trim();
+  try {
+    await draft("Change README.");
+    const preview = await deliver();
+    const spec = "Replace the README line with fixed. Leave other files alone.";
+    await draft(spec);
+    await expect(deliver(preview.approval)).rejects.toThrow("Approval does not match");
+    const revised = await deliver();
+    await expect(deliver(revised.approval, "true")).rejects.toThrow("Approval does not match");
+    await git(repo.root, "commit", "--allow-empty", "-m", "base moved");
+    await expect(deliver(revised.approval)).rejects.toThrow("Approval does not match");
+    expect(attempts).toHaveLength(0);
+    const { plan, pipeline, approval } = await deliver();
+    expect(plan.pipeline_sha256).toBe(createHash("sha256").update(JSON.stringify(pipeline)).digest("hex"));
+    expect(pipeline.stages[0].on_verify_fail.max_attempts).toBe(4);
+    expect(plan).toMatchObject({ spec, base: await git(repo.root, "rev-parse", "HEAD"), mode: "dry-run" });
+    const { checkout, runId } = await deliver(approval);
+    expect(await deliver(approval)).toMatchObject({ checkout, runId });
+    await draft("A different task for later.");
+    await vi.waitFor(async () => {
+      expect((await host.store.readRun(LOCAL_OWNER, runId)).status).toBe("succeeded");
+    }, { timeout: 8_000 });
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].task.input).toEqual({ ...plan, approval });
+    expect(attempts[1].repairContext).toMatchObject({ prior_attempt: 1, failed_checks: [{ id: "changes" }, { id: "acceptance" }] });
+    expect(await readFile(path.join(checkout, "README"), "utf8")).toBe("fixed\n");
+    expect(await git(checkout, "remote")).toBe("");
+    expect(await git(repo.root, "status", "--porcelain")).toBe("");
+    const blocked = await deliver(undefined, "false");
+    const exhausted = await deliver(blocked.approval, "false");
+    await vi.waitFor(async () => {
+      expect((await host.store.readRun(LOCAL_OWNER, exhausted.runId)).status).toBe("failed");
+    }, { timeout: 8_000 });
+    expect(attempts).toHaveLength(6);
+
+    await writeFile(path.join(repo.root, "slug.cjs"), "module.exports = s => s.toLowerCase();\n");
+    await writeFile(path.join(repo.root, "slug.test.cjs"), "require('./slug.cjs')('A') === 'A';\n");
+    await git(repo.root, "add", ".");
+    await git(repo.root, "commit", "-m", "A stale expectation that never asserts");
+    await draft("Fix only the stale slug test so it asserts the lowercase result.");
+    const green = await deliver(undefined, "node --test");
+    const testsOnly = await deliver(green.approval, "node --test");
+    await vi.waitFor(async () => {
+      expect((await host.store.readRun(LOCAL_OWNER, testsOnly.runId)).status).toBe("succeeded");
+    }, { timeout: 8_000 });
+    expect(attempts).toHaveLength(8);
+    expect(attempts[7].repairContext).toMatchObject({ failed_checks: [{ id: "changes" }] });
+  } finally {
+    await close();
+    await repo.cleanup();
   }
 }, 30_000);
