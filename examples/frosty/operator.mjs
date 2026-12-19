@@ -20,19 +20,24 @@ function save(path, data) {
   renameSync(temporary, path);
 }
 
-function exec(command, args, input = "ignore", timeout, env = process.env) {
-  const result = spawnSync(command, args, { env, encoding: "utf8", stdio: [input, "pipe", "inherit"], maxBuffer: 8 * 1024 * 1024, timeout });
+function exec(command, args, input = "ignore", timeout, env = process.env, output = "pipe") {
+  const result = spawnSync(command, args, { env, encoding: "utf8", stdio: [input, output, "inherit"], maxBuffer: 8 * 1024 * 1024, timeout });
   if (result.status !== 0) throw Error(command + " failed. Check the operator log and Stageflow runs.");
-  return result.stdout.trim();
+  return result.stdout?.trim();
 }
 
-const guest = (args, input, timeout) => exec("incus", ["exec", vm, "-T", "--", "runuser", "-u", config.user, "--", ...args], input, timeout);
+function guest(args, input, timeout, output) {
+  if (config.transport === "sudo") {
+    return exec("sudo", ["-n", "-H", "-u", config.user, "--", ...args], input, timeout, process.env, output);
+  }
+  return exec("incus", ["exec", vm, "-T", "--", "runuser", "-u", config.user, "--", ...args], input, timeout, process.env, output);
+}
 const token = guest(["cat", config.tokenFile], "ignore", 30_000);
 const withHost = action => connect(action, { base, token });
 const env = ["env", "STAGEFLOW_URL=" + config.localUrl];
 const source = t => join(config.sources, t.repo.split("/")[1]);
 
-// Fetch on the publisher. Only a Git bundle crosses into the VM.
+// Transfer Git objects to the stage account without the publisher's credentials.
 function sync(target) {
   const { repo, branch } = target;
   const bare = join(dir, "sources", repo + ".git");
@@ -77,7 +82,10 @@ function publish(id) {
   const handoff = mkdtempSync(join(tmpdir(), "frosty-handoff-"));
   try {
     for (const name of ["delivery.json", "candidate.bundle"]) {
-      exec("incus", ["file", "pull", vm + project + "/.frosty-dry-run-" + id + "/handoff/" + name, join(handoff, name)]);
+      const fd = openSync(join(handoff, name), "wx", 0o600);
+      try {
+        guest(["cat", join(project, ".frosty-dry-run-" + id, "handoff", name)], "ignore", 180_000, fd);
+      } finally { closeSync(fd); }
     }
     return JSON.parse(exec(process.execPath, [join(import.meta.dirname, "publish.mjs"), handoff, "--approve", id], "ignore", undefined, {
       ...process.env, STAGEFLOW_CONTROL_TOKEN: token, STAGEFLOW_URL: base,

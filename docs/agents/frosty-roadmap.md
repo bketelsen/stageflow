@@ -8,7 +8,7 @@ Frosty helps an operator decide what matters across repositories, understand why
 | --- | --- | --- |
 | 1 | Remember findings across chats, revise reports, schedule refreshes and restore data | Working |
 | 2 | Observe GitHub activity and flag repositories needing attention | [Add public watches directly in chat](../../examples/frosty/README.md#ask-frosty-to-watch-repositories). Watch-only repositories stay outside the delivery roster. |
-| 3 | Implement approved specs, verify, correct, independently review and publish | The workstation worker follows approval through publication and CI. Humans merge. |
+| 3 | Implement approved specs, verify, correct, independently review and publish | The operator worker follows approval through publication and CI. Humans merge. |
 | 4 | Explain repository purpose, overlapping groups, relationships, goals and decisions | [Live and advisory](../../examples/frosty/README.md#give-frosty-portfolio-context). Tested impact analysis and product direction in fresh chats. |
 | 5 | Discover and recommend work in context | [Working in chat](../../examples/frosty/README.md#ask-what-to-investigate-this-week). Uses sampled activity, deferrals, goals and [screened issue text](../../examples/frosty/README.md#read-issue-titles-and-bodies). Read-only Research covers flagged and unclassified issues. |
 | 6 | Plan by initiative, milestone and outcome | [First proposal saved](../../examples/frosty/README.md#plan-by-outcome). A fresh chat distinguished missing evidence from CI and merge status. Capacity and evidence reviews are advisory. Reassess real outcomes after delivery. |
@@ -21,7 +21,7 @@ Frosty helps an operator decide what matters across repositories, understand why
 
 ## Where to resume
 
-The live portfolio keeps the original 40 repositories. Two archived operations repositories remain historical. The 38 active repositories have watches and local checks. One workstation worker dispatches approved tasks serially. Start at **Agents → Frosty → Live reports → Daily review**. Check watch freshness, choose an outcome with the operator, review the exact proposal in Inbox and leave the merge to a human. A repository can matter to a decision even if the operator never intends to run a delivery there. The example installer starts empty. Local model choices, batch launcher and publisher setup belong to the installation.
+The live portfolio keeps the original 40 repositories. Two archived operations repositories remain historical. The 38 active repositories have watches and local checks. A [dedicated worker account on the Host VM](../../examples/frosty/README.md#run-the-workers-on-the-host-vm) can collect watches, review PRs and dispatch approved tasks independently of the workstation. Start at **Agents → Frosty → Live reports → Daily review**. Check watch freshness, choose an outcome with the operator, review the exact proposal in Inbox and leave the merge to a human. A repository can matter to a decision even if the operator never intends to run a delivery there. The example installer starts empty. Local model choices, batch launcher and publisher setup belong to the installation.
 
 The inventory and scoped notes are a historical starting point. Reconcile stale assessments in conversation. Keep evidence, aspirations, open questions and accepted decisions distinct. Explain a risk or suggest a better next step without turning context into a veto. Leave room for three in-scope corrections, alternative fixes, rebuttal and questions.
 
