@@ -3,7 +3,7 @@ import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { cacheIssues, clearIssues } from "./issues.mjs";
-import { runWatches } from "./watch.mjs";
+import { isRepository, runWatches } from "./watch.mjs";
 import { isMain } from "./isMain.mjs";
 
 const columns = {
@@ -89,8 +89,9 @@ async function snapshot(repo, previous, inventory, screening, github) {
 
 export async function collect(project, names, base, token, due = false, screening, github) {
   const full = names.map(name => (name.includes("/") ? name : "frostyard/" + name).toLowerCase());
-  if (!project || !names.length || full.some(name => !/^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]{1,100}$/.test(name) || /\/\.{1,2}$/.test(name))) {
-    throw new Error("Use github.mjs [--due] [--screen-issues] PROJECT REPO [REPO ...] with short repository names under frostyard or full owner/name.");
+  const publicWatches = due && github?.publicWatches === true;
+  if (!project || (!names.length && !publicWatches) || full.some(name => !isRepository(name))) {
+    throw new Error("Use github.mjs [--due [--public-watches]] [--screen-issues] PROJECT REPO [REPO ...] with short repository names under frostyard or full owner/name.");
   }
   const client = new Client({ name: "frosty-github", version: "1" });
   async function call(name, args) {
@@ -142,14 +143,15 @@ export async function collect(project, names, base, token, due = false, screenin
     let inventory;
     async function refresh(key) {
       inventory ??= [...(await read("repositories")).keys()].filter(name => /^[a-z0-9-]+\/[a-z0-9_.-]{1,100}$/.test(name));
-      const rows = await snapshot(key, previous.get(key), inventory, screening && { project, ...screening }, github);
+      const rows = await snapshot(key, previous.get(key), inventory, screening && { project, ...screening },
+        repositories.has(key) ? github : undefined);
       if (!screening) await clearIssues(project, key);
       await call("write_table", { table: "github", columns, rows });
       const { repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs } = rows[0].set;
       console.log(JSON.stringify({ repo, observed_at, branch, issues, pull_requests, runs, more_open, more_runs }));
       return rows[0].set;
     }
-    if (due) return await runWatches({ repositories, read, call, refresh, previous });
+    if (due) return await runWatches({ repositories, read, call, refresh, previous, publicWatches });
     for (const key of repositories) await refresh(key);
   } finally {
     await client.close();
@@ -159,14 +161,17 @@ export async function collect(project, names, base, token, due = false, screenin
 async function main() {
   const due = process.argv[2] === "--due";
   const args = process.argv.slice(due ? 3 : 2);
+  const publicWatches = due && args[0] === "--public-watches";
+  if (publicWatches) args.shift();
   const screen = args[0] === "--screen-issues";
   const [project, ...names] = args.slice(screen ? 1 : 0);
-  let github;
+  const github = { publicWatches };
   if (names[0] === "--targets") {
     if (names.length !== 2) throw Error("Supply one local targets file.");
     const list = JSON.parse(await readFile(names[1], "utf8"));
     names.splice(0, 2, ...list.map(r => r.repo));
-    github = { token: process.env.FROSTY_GITHUB_TOKEN, privateRepos: new Set(list.filter(r => r.private === true).map(r => r.repo.toLowerCase())) };
+    github.token = process.env.FROSTY_GITHUB_TOKEN;
+    github.privateRepos = new Set(list.filter(r => r.private === true).map(r => r.repo.toLowerCase()));
   }
   await collect(project, names, process.env.STAGEFLOW_URL || "http://127.0.0.1:3847", process.env.STAGEFLOW_CONTROL_TOKEN,
     due, screen ? { key: process.env.TYPESAFE_API_KEY } : undefined, github);

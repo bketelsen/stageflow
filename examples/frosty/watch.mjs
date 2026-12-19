@@ -1,9 +1,13 @@
 const hour = 3_600_000;
 export const watchColumns = {
   enabled: "boolean", every_hours: "number", min_prs: "number", min_failures: "number",
-  last_pass: "string", last_success: "string", next_due: "string", error: "string", attention: "string",
+  public_watches: "boolean", last_pass: "string", last_success: "string", next_due: "string", error: "string", attention: "string",
 };
 export const defaults = { enabled: false, every_hours: 24, min_prs: 1, min_failures: 1 };
+
+export function isRepository(key) {
+  return /^[a-z0-9][a-z0-9-]*\/[a-z0-9_.-]{1,100}$/.test(key) && !/\/\.{1,2}$/.test(key);
+}
 
 function reasons(plan, summary) {
   const flags = [];
@@ -12,12 +16,17 @@ function reasons(plan, summary) {
   return flags.join(", ");
 }
 
-export async function runWatches({ repositories, read, call, refresh, previous }) {
+export async function runWatches({ repositories, read, call, refresh, previous, publicWatches = false }) {
   const table = "github_watch";
   const plans = await read(table);
   const save = (key, set) => call("write_table", { table, columns: watchColumns, rows: [{ key, set }] });
   const errors = [];
-  for (const key of repositories) {
+  // Give new and overdue public watches first use of the anonymous GitHub quota.
+  const observed = key => Date.parse(previous.get(key)?.observed_at) || 0;
+  const extra = publicWatches ? [...plans.keys()]
+    .filter(key => !repositories.has(key) && isRepository(key))
+    .sort((a, b) => observed(a) - observed(b)) : [];
+  for (const key of [...repositories, ...extra]) {
     const plan = plans.get(key);
     if (!plan) {
       await call("write_table", { table, columns: watchColumns, rows: [{ key, set: {}, on_insert: defaults }] });
@@ -42,7 +51,9 @@ export async function runWatches({ repositories, read, call, refresh, previous }
       try {
         summary = await refresh(key);
       } catch {
-        await save(key, { error: "Collection failed. Retrying on the next tick." });
+        const error = repositories.has(key) ? "Collection failed. Retrying on the next tick."
+          : "Public collection failed. Check owner/repo, public visibility and GitHub rate limits. Retrying on the next tick.";
+        await save(key, { error });
         errors.push(key);
         continue;
       }
@@ -53,6 +64,6 @@ export async function runWatches({ repositories, read, call, refresh, previous }
     };
     if (Object.entries(result).some(([field, value]) => plan[field] !== value)) await save(key, result);
   }
-  await save("worker", { last_pass: new Date().toISOString() });
+  await save("worker", { last_pass: new Date().toISOString(), public_watches: publicWatches });
   if (errors.length) throw new Error("Check github_watch for " + errors.join(", "));
 }
