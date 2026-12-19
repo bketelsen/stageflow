@@ -240,6 +240,21 @@ const routes: Route[] = [
       ),
   },
   {
+    method: "POST",
+    pattern: /^\/api\/agents\/([^/]+)\/external-approvals$/,
+    handle: async (ctx) => {
+      const body = await readBody(ctx.req);
+      if (!body.payload || typeof body.payload !== "object" || Array.isArray(body.payload)) {
+        throw new AgentError("agent.invalid", "payload must be an object");
+      }
+      const approval = await agentCall(() => ctx.host.service.requestExternalApproval(
+        ctx.projectRoot, ctx.params[0]!, requireText(body.action, "action"), requireText(body.requestId, "requestId"),
+        body.payload as Record<string, unknown>,
+      ));
+      ctx.json(ctx.res, 200, { approval });
+    },
+  },
+  {
     method: "GET",
     pattern: /^\/api\/agents\/approvals$/,
     handle: async (ctx) =>

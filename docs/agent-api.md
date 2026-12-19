@@ -83,8 +83,13 @@ Saves from these routes are recorded as revision source `console`.
 | `GET /api/agents/:id/sessions/:sid` | | `{ session, messages, turns, spans, approvals, pendingApproval, evalScores, deliveries }` |
 | `POST /api/agents/:id/sessions/:sid/ui-events` | `{ id, key, version?, kind, action, args? }` | One chat action. See [Chat actions](#chat-actions) |
 | `GET /api/agents/:id/sessions/:sid/otlp` | | The session's traces as OTLP/JSON, sent as a download (`<sid>.otlp.json`) |
-| `GET /api/agents/approvals` | | `{ approvals: [approval + agentId] }`: every pending approval in the project |
+| `GET /api/agents/approvals` | | `{ approvals: [approval + agentId] }` in this project. Use `?all_projects=true` without `project_root` to include the default and available writable projects, with `projectRoot` on each item. Pass that root when viewing or deciding. |
+| `POST /api/agents/:id/external-approvals` | `{ requestId, action, payload }` | `{ approval }` in a dedicated session. An operator-connected worker requests a decision without a chat turn or tool execution. |
 | `POST /api/agents/:id/sessions/:sid/approval/approve`, `.../deny` | | `{ approval, session }`. Decided as an operator. Approving a disabled agent is `agent.disabled`; denying always works |
+
+External requests need operator access to the Host and an enabled agent with operator approvals. Use a new `requestId` (1–128 letters, digits, dots, hyphens or underscores) per proposed operation. Use a lower-case action name starting with a letter and containing up to 64 letters, digits or underscores. Put the exact operation in the JSON object `payload`. The Inbox displays it as `external:<action>`. Agent tools cannot initiate these requests. Only an operator may decide them. The agent's approval timeout applies.
+
+Retry the same POST to recover the pending or final decision. Reusing a request ID for a different payload or action in the same project and agent returns a conflict. Decisions persist with the session. The worker must check the returned action and payload, execute only on an operator approval, and keep its own execution receipts across restarts. See [Frosty dispatch](../examples/frosty/README.md#dispatch-a-batch-from-chat).
 
 Session list query: `status` (`open`, `running`, `waiting`, `held`, `closed`; anything else is `422`), `source` (`console`, `web`, `mcp`, a provider name), `q` (text search), `limit` (1–100, default 25), `cursor` (the previous `nextCursor`). `stats` holds the totals for the same agent set (`total`, `active`, `last7Days`, `waiting`, `costTotal`, `cost7d`, …).
 

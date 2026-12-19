@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- [Request a delivery batch from Frosty](examples/frosty/README.md#dispatch-a-batch-from-chat) with per-task models. The Inbox shows external worker approvals across registered projects. The operator worker follows each approved task through review and records PRs for human merge.
 - [Frosty’s daily review](examples/frosty/README.md#set-up-a-daily-review) brings portfolio decisions, watch health and delivery plans together. Open an editable chat draft from an artifact. Operators can opt in to private GitHub collection. Upgrade existing issue readers for the new `.sf-private` cache, excluded from agent file publication.
 - [Frosty can read Jev-screened issue text](examples/frosty/README.md#read-issue-titles-and-bodies), research other issues in a read-only chat and track proposed milestones separately from PR status.
 - [Frosty can suggest a weekly investigation](examples/frosty/README.md#ask-what-to-investigate-this-week) using GitHub activity, related projects, goals and earlier deferrals.

@@ -131,6 +131,8 @@ export function NeedsYouCard({ rows, failed, busyKey, error, onDecide, onRetry }
             <a href={`#${runStreamPath(row.runId)}`} className={`${BTN} bg-[var(--sf-needs)] font-semibold text-[#1a1306]`}>
               Review
             </a>
+          ) : row.external ? (
+            <a href={`#${agentSessionPath(row.agentId, row.sessionId, row.projectRoot)}`} className={BTN_GHOST}>Review request</a>
           ) : (
             <div className="flex shrink-0 items-center gap-2">
               <button
@@ -144,7 +146,7 @@ export function NeedsYouCard({ rows, failed, busyKey, error, onDecide, onRetry }
               <button type="button" className={BTN_GHOST} disabled={busyKey === row.key} onClick={() => onDecide(row, "deny")}>
                 Reject
               </button>
-              <a href={`#${agentSessionPath(row.agentId, row.sessionId)}`} className={BTN_GHOST}>
+              <a href={`#${agentSessionPath(row.agentId, row.sessionId, row.projectRoot)}`} className={BTN_GHOST}>
                 Open
               </a>
             </div>

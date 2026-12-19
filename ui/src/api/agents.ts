@@ -344,13 +344,13 @@ export const agentsApi = {
     sessionId: string,
     body: { id: string; key: string; version?: number; kind: "query" | "message" | "tool"; action: string; args?: Record<string, unknown> },
   ) => request<Record<string, unknown>>(agentUrl(id, `/sessions/${enc(sessionId)}/ui-events`), "POST", body),
-  decide: (id: string, sessionId: string, decision: "approve" | "deny") =>
+  decide: (id: string, sessionId: string, decision: "approve" | "deny", projectRoot?: string) =>
     request<{ approval: AgentApproval; session: AgentSessionDetail }>(
-      agentUrl(id, `/sessions/${enc(sessionId)}/approval/${decision}`),
+      agentUrl(id, `/sessions/${enc(sessionId)}/approval/${decision}`) + (projectRoot ? "?" + new URLSearchParams({ project_root: projectRoot }) : ""),
       "POST",
     ),
-  pendingApprovals: () =>
-    request<{ approvals: Array<AgentApproval & { agentId: string }> }>("/api/agents/approvals", "GET", undefined, false).then(
+  pendingApprovals: (allProjects = false) =>
+    request<{ approvals: Array<AgentApproval & { agentId: string; projectRoot?: string }> }>("/api/agents/approvals" + (allProjects ? "?all_projects=true" : ""), "GET", undefined, !allProjects).then(
       (body) => body.approvals,
     ),
   /** Download the session's traces as OTLP/JSON. */

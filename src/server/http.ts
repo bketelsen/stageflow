@@ -631,6 +631,20 @@ export async function createOperatorRoutes(deps: OperatorRouteDeps): Promise<Ope
               throw err;
             }
           }
+          if (method === "GET" && pathname === "/api/agents/approvals" && url.searchParams.get("all_projects") === "true" && requestedRoot === null) {
+            const roots = await runsGetCall(() => resolveCatalogRoots({ store, owner: getRequestOwner() }));
+            const primary = findCatalogRoot(roots, agentProjectRoot);
+            const projects = [agentProjectRoot, ...roots.filter((root) => root !== primary && !root.read_only && root.available !== false).map((root) => root.path)];
+            const approvals = await runsGetCall(async () => {
+              const results = [];
+              for (const projectRoot of projects) {
+                for (const item of await agentHost.service.pendingApprovals(projectRoot)) results.push({ ...item, projectRoot });
+              }
+              return results;
+            });
+            json(res, 200, { approvals });
+            return true;
+          }
           if (await runsGetCall(() => handleAgentRoutes(req, method, pathname, agentHost, agentProjectRoot, res, json))) return true;
         }
         if (pathname === "/api/functions" || pathname.startsWith("/api/functions/")) {

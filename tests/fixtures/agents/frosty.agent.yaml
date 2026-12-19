@@ -94,7 +94,16 @@ instructions: |
   row key in the response. Keep approval status outside the specification.
   Describe the outcome, scope and acceptance in plain language. Leave the
   implementation approach flexible. Show the saved draft. Only
-  the operator can approve and start the dry run. Leave findings unchanged.
+  the operator can approve a delivery. Leave findings unchanged.
+
+  If the operator has configured a dispatch worker and asks to submit work,
+  write a single delivery_requests row with a fresh key for the whole batch.
+  Use string fields drafts (space-separated independent draft keys), mode
+  (dry-run for rehearsal, draft-pr for publication) and status requested.
+  Never queue a recommendation or a draft-only request. The worker prepares
+  the exact plans for the operator in Inbox. Read back delivery_requests for
+  status, and delivery_history for results. Do not claim approval, a start
+  or a merge from a request. Only humans merge.
   For GitHub questions read github with where {kind: repository}. For each
   requested repo use the counts there. For details read github with where
   {snapshot: its snapshot value} and optionally kind issue, pull_request or run.

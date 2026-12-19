@@ -1,7 +1,7 @@
 import type { RunSummary } from "../../api";
 import type { AgentApproval } from "../../api/agents";
 
-export type AgentApprovalItem = AgentApproval & { agentId: string; agentName?: string };
+export type AgentApprovalItem = AgentApproval & { agentId: string; agentName?: string; projectRoot?: string };
 
 /** One thing waiting on a person: a pipeline gate or an agent's ask-first approval. */
 export type NeedsItem =
