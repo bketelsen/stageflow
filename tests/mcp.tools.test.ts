@@ -1589,6 +1589,11 @@ describe("MCP lean run projection fields", () => {
     await seedSucceededStage(store, withCost.runId, "author-diagrams~2", {
       cost_usd: 0.0123,
     });
+    await store.updateStageExecution(LOCAL_OWNER, withCost.runId, "author-diagrams~2", 1, {
+      usage: { costUsd: 0, models: { "provider/model": {
+        inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUsd: 0,
+      } } },
+    });
     const unused = await store.createRun({
       owner: LOCAL_OWNER,
       pipelineId: "docs-only",
@@ -1598,6 +1603,7 @@ describe("MCP lean run projection fields", () => {
 
     const { server, base } = await withMcpServer(root, scriptedFakeAgent([]), store);
     try {
+      const poll = await mcpCall(base, "get_run", { runId: withCost.runId });
       const getWithCost = await mcpCall(base, "get_run", { runId: withCost.runId, view: "export" });
       const waitWithCost = await mcpCall(base, "wait_run", {
         runId: withCost.runId,
@@ -1621,6 +1627,15 @@ describe("MCP lean run projection fields", () => {
       const resourceStage = resourceWithCost.stages.find(
         (s) => s.stage_id === "author-diagrams~2",
       );
+      const usage = {
+        attempt_count: 1, reported_attempts: 1,
+        models: [{ model: "provider/model", input_tokens: 0, output_tokens: 0,
+          cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0 }],
+      };
+      expect(poll.payload.stages.find((s: { stage_id: string }) => s.stage_id === "author-diagrams~2")?.usage).toEqual(usage);
+      expect(waitStage?.usage).toEqual(usage);
+      expect(costStage).not.toHaveProperty("usage");
+      expect(resourceStage).not.toHaveProperty("usage");
       expect(costStage?.cost_usd).toBe(0.0123);
       expect(costStage?.definition_id).toBe("author-diagrams");
       expect(costStage?.events).toBeUndefined();
@@ -1633,6 +1648,22 @@ describe("MCP lean run projection fields", () => {
       expect(getWithCost.payload.task_yaml).toBeUndefined();
       expect(waitWithCost.payload.run.task_yaml).toBeUndefined();
       expect(resourceWithCost.task_yaml).toBeUndefined();
+
+      for (const prefix of ["sk-", "ghp_"]) {
+        const credential = prefix + "a".repeat(20);
+        const row = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUsd: 0 };
+        await store.updateStageExecution(LOCAL_OWNER, withCost.runId, "author-diagrams~2", 1, {
+          usage: { costUsd: 0, models: { good: row, [credential]: row } },
+        });
+        const get = await mcpCall(base, "get_run", { runId: withCost.runId });
+        const wait = await mcpCall(base, "wait_run", { runId: withCost.runId, timeout_ms: 2_000 });
+        for (const run of [get.payload, wait.payload.run]) {
+          expect(JSON.stringify(run)).not.toContain(credential);
+          const stage = run.stages.find((s: { stage_id: string }) => s.stage_id === "author-diagrams~2");
+          expect(stage.cost_usd).toBe(0.0123);
+          expect(stage).not.toHaveProperty("usage");
+        }
+      }
 
       const getUnused = await mcpCall(base, "get_run", { runId: unused.runId, view: "export" });
       const waitUnused = await mcpCall(base, "wait_run", {

@@ -170,6 +170,8 @@ export type StageSnapshot = {
   /** Total $ spent on this stage across every attempt; omitted when no attempt reported usage. */
   cost_usd?: number;
   usage?: StageUsage;
+  /** Attempts with model data, or null if a malformed report made the aggregate unreliable. */
+  usage_reported_attempts?: number | null;
 };
 
 export type FunctionRouteRecord =
@@ -192,6 +194,7 @@ export type StageExecution = {
   envelope: StageEnvelope | null;
   cost_usd?: number;
   usage?: StageUsage;
+  usage_invalid?: true;
   auto_resume_count: number;
   function_route?: FunctionRouteRecord | null;
 };

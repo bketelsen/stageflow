@@ -11,6 +11,30 @@ import type {
 } from "../runstore/port.js";
 import type { AskOperatorPrompt } from "../tools/askOperator.js";
 import type { StageEnvelope } from "../types/envelope.js";
+import { redactBrowserSecrets } from "../agent/streamLogRedact.js";
+import { isModelUsage, isUsageModelId } from "../types/usage.js";
+
+function projectStageUsage(stage: StageSnapshot) {
+  const { attempt_count, usage } = stage;
+  if (stage.usage_reported_attempts === null) return {};
+  const reported_attempts = stage.usage_reported_attempts ?? (attempt_count === 1 ? 1 : 0);
+  if (!Number.isSafeInteger(attempt_count) || !Number.isSafeInteger(reported_attempts)
+    || reported_attempts < 1 || reported_attempts > attempt_count) return {};
+  if (!usage?.models || typeof usage.models !== "object" || Array.isArray(usage.models)) return {};
+  const models = [];
+  for (const [model, row] of Object.entries(usage.models)) {
+    if (!isUsageModelId(model) || !isModelUsage(row) || redactBrowserSecrets(model) !== model) return {};
+    models.push({
+      model,
+      input_tokens: row.inputTokens,
+      output_tokens: row.outputTokens,
+      cache_read_tokens: row.cacheReadInputTokens,
+      cache_write_tokens: row.cacheCreationInputTokens,
+      cost_usd: row.costUsd,
+    });
+  }
+  return models.length ? { usage: { attempt_count, reported_attempts, models } } : {};
+}
 
 export type StageProjection = {
   stage_id: string;
@@ -28,6 +52,7 @@ export type StageProjection = {
   pending_prompt?: AskOperatorPrompt;
   definition_id?: string;
   cost_usd?: number;
+  usage?: ReturnType<typeof projectStageUsage>["usage"];
 };
 
 export type RunProjection = {
@@ -58,7 +83,7 @@ export type RunProjection = {
   total_cost_usd?: number;
 };
 
-export function projectRun(detail: RunDetail): RunProjection {
+export function projectRun(detail: RunDetail, options: { includeUsage?: boolean } = {}): RunProjection {
   return {
     run_id: detail.run_id,
     pipeline_id: detail.pipeline_id,
@@ -112,6 +137,7 @@ export function projectRun(detail: RunDetail): RunProjection {
     feedback_loops: detail.feedback_loops ?? [],
     stages: detail.stages.map((stage) => ({
       stage_id: stage.stage_id,
+      ...(options.includeUsage ? projectStageUsage(stage) : {}),
       status: stage.status,
       envelope: stage.envelope
         ? {

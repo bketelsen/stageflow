@@ -125,6 +125,7 @@ export function registerMcpTools(
       const progressToken = ctx.mcpReq._meta?.progressToken;
       const shuttingDown = (): boolean => deps.waitSignal?.aborted === true;
       const result = await waitRun({
+        includeUsage: true,
         store,
         owner: getRequestOwner(),
         runId,

@@ -157,7 +157,7 @@ Runs-only resource template. Catalog discovery stays on `list_catalog` with `kin
 | Operation | Notes |
 |-----------|-------|
 | `resources/list` | Enumerates known runs as `stageflow://runs/{runId}` |
-| `resources/read` | JSON text of the lean `get_run` projection (no stage events) |
+| `resources/read` | JSON text of the lean run projection (no stage events or per-model usage) |
 | `resources/subscribe` | Session mode + GET SSE; receive `notifications/resources/updated` |
 
 **When `updated` fires:** run created; run `status` changes; waiting fields appear or clear (HITL park / resume). Not on every stage activity log line.
@@ -457,6 +457,7 @@ There is no MCP `exec`, web terminal, or shell tool — `docker exec` is the sup
 - No catalog listing resource in v1 (use `list_catalog` with `kind: pipelines` / `list_catalog` with `kind: tasks` / `list_catalog` with `kind: models`)
 - No provider login/logout/OAuth, settings-write, or Stage MCP attach MCP tools (`list_catalog` with `kind: providers`, `list_catalog` with `kind: models`, and `list_catalog` with `kind: mcp_servers` are read-only catalog inspect; `probe_project_mcp` connects outbound and carries `external` annotations). Catalog writes are `write_task` with `mode: create` and `no_pipeline: true`, `write_task` with `mode: update` and `no_pipeline: true`, `import_task`, `write_stage` with `mode: create` and `no_pipeline: true`, `write_stage` with `mode: update`, `form: content`, and `validate` with `kind: draft`, plus the pipeline package tools. See [CLI-only capabilities](#cli-only-capabilities-decision-table)
 - No MCP tool for debug-bundle / `sf debug-run` (use HTTP `GET /api/runs/<id>/debug-bundle` or CLI)
+- Single-run `get_run` (default view) and `wait_run` (`run.stages`) include optional per-stage `usage`: `attempt_count` counts all executions, `reported_attempts` counts those with at least one valid model row, and `models` lists totals by `model` across those attempts, including retries. Each row has `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` and `cost_usd`. A smaller `reported_attempts` means partial coverage; missing usage is unknown, not zero. Explicit zeros count. Model IDs must be 1–128 ASCII letters, digits or `._:/+-`, excluding `__proto__`, `constructor` and `prototype`. Missing attempts and empty model maps contribute no rows. If any reported row is invalid or its identifier matches Stageflow’s secret filter, the whole stage breakdown is omitted. Stage and run costs are independent and may include attempts without model data. Lists, run resources and exports omit this breakdown.
 - Default `get_run` / run resource read stay lean (no stage event streams or verification evidence) and include `total_cost_usd` plus per-stage `cost_usd` / `definition_id` when the store has them; use `get_stage` with `view: events`, `log`, `envelope`, or `verification` for detail
 - Tools return JSON text content blocks, except `run_files` with `view: artifact`, which may return an MCP image content block for known image extensions
 - One MCP/UI host per project root (do not run `sf ui` and `sf mcp` as peer writers)

@@ -1,5 +1,5 @@
 import type { StageEnvelope } from "../types/envelope.js";
-import { addModelUsage, emptyStageUsage, type StageUsage } from "../types/usage.js";
+import { addModelUsage, isModelUsage, type StageUsage } from "../types/usage.js";
 import { derivePendingPrompt } from "../hitl/qaTrail.js";
 import type { RunStore, StageExecution, StageLogEvent, StageSnapshot } from "./port.js";
 import { stageStatusFromEvents } from "./port.js";
@@ -37,7 +37,7 @@ export function projectStageSnapshot(rows: StageSnapshotRows): StageSnapshot {
   const status = stageStatusFromEvents(events);
   const hasExecutions = executions.length > 0;
   const cost_usd = hasExecutions ? sumStageExecutionCost(executions) : undefined;
-  const usage = hasExecutions ? mergeStageExecutionUsage(executions) : undefined;
+  const usageFields = stageUsageFields(executions);
   const last_at = events.length > 0 ? events[events.length - 1]?.at : undefined;
   const closed = status === "failed" || status === "succeeded" || status === "skipped";
   const pending = closed ? null : derivePendingPrompt(events);
@@ -51,7 +51,7 @@ export function projectStageSnapshot(rows: StageSnapshotRows): StageSnapshot {
     attempt_count: hasExecutions ? executions.length : 1,
     ...(pending ? { pending_prompt: pending } : {}),
     ...(cost_usd !== undefined ? { cost_usd } : {}),
-    ...(usage !== undefined ? { usage } : {}),
+    ...usageFields,
   };
 }
 
@@ -105,18 +105,38 @@ export async function buildStageSnapshotFromStore(
 export function mergeStageExecutionUsage(
   executions: StageExecution[],
 ): StageUsage | undefined {
-  const usages = executions
-    .map((e) => e.usage)
-    .filter((u): u is StageUsage => u !== undefined);
-  if (usages.length === 0) return undefined;
-  const merged = emptyStageUsage();
-  for (const u of usages) {
-    for (const [model, breakdown] of Object.entries(u.models)) {
-      addModelUsage(merged, model, breakdown);
+  return stageUsageFields(executions).usage;
+}
+
+function stageUsageFields(executions: StageExecution[]): Pick<StageSnapshot, "usage" | "usage_reported_attempts"> {
+  let merged: StageUsage | undefined;
+  let cost = 0;
+  let reported = 0;
+  let invalid = false;
+  for (const { usage, usage_invalid } of executions) {
+    if (usage_invalid) invalid = true;
+    if (usage === undefined) continue;
+    if (!usage?.models || typeof usage.models !== "object" || Array.isArray(usage.models)) {
+      invalid = true;
+      continue;
     }
+    // Internal consumers also count models whose names cannot be exposed by MCP.
+    merged ??= { costUsd: 0, models: Object.create(null) };
+    if (Number.isFinite(usage.costUsd) && usage.costUsd >= 0) cost += usage.costUsd;
+    let hasModel = false;
+    for (const [model, breakdown] of Object.entries(usage.models)) {
+      if (!isModelUsage(breakdown) || model === "__proto__") {
+        invalid = true;
+        continue;
+      }
+      addModelUsage(merged, model, breakdown);
+      hasModel = true;
+    }
+    if (hasModel) reported++;
   }
-  merged.costUsd = usages.reduce((sum, u) => sum + u.costUsd, 0);
-  return merged;
+  if (!merged) return {};
+  merged.costUsd = cost;
+  return { usage: merged, usage_reported_attempts: invalid ? null : reported };
 }
 
 /** Sum cost across every attempt — retries are real spend too, so a stage's total isn't just its latest attempt. */

@@ -267,8 +267,18 @@ function functionRouteFromJson(raw: string | null): FunctionRouteRecord | undefi
   return undefined;
 }
 
+function usageFromJson(raw: string | null): StageUsage | undefined {
+  if (raw == null) return undefined;
+  try {
+    return JSON.parse(raw) as StageUsage;
+  } catch {
+    return undefined;
+  }
+}
+
 function executionFromRow(row: ExecutionRow): StageExecution {
   const functionRoute = functionRouteFromJson(row.function_route_json);
+  const usage = usageFromJson(row.usage_json);
   return {
     run_id: row.run_id,
     stage_id: row.stage_id,
@@ -281,9 +291,7 @@ function executionFromRow(row: ExecutionRow): StageExecution {
       ? (JSON.parse(row.envelope_json) as StageExecution["envelope"])
       : null,
     ...(row.cost_usd != null ? { cost_usd: row.cost_usd } : {}),
-    ...(row.usage_json != null
-      ? { usage: JSON.parse(row.usage_json) as StageUsage }
-      : {}),
+    ...(usage ? { usage } : row.usage_json != null ? { usage_invalid: true as const } : {}),
     auto_resume_count: row.auto_resume_count ?? 0,
     ...(functionRoute !== undefined ? { function_route: functionRoute } : {}),
   };

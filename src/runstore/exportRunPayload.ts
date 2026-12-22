@@ -20,6 +20,10 @@ export function buildRunExportPayload(detail: RunDetail): RunExportPayload {
 }
 
 export function runDetailWithRedactedManifest(detail: RunDetail): RunDetail {
+  detail = {
+    ...detail,
+    stages: detail.stages.map(({ usage_reported_attempts: _, ...stage }) => stage),
+  };
   const run_manifest = redactRunManifestForRead(detail.run_manifest, {
     namedSecrets: getNamedSecrets(),
   });
