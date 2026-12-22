@@ -277,7 +277,7 @@ export function registerCatalogTools(server: McpServer, deps: McpToolDeps): void
           return textResult(buildRunExportPayload(detail));
         }
         return textResult({
-          ...projectRun(detail),
+          ...projectRun(detail, { includeUsage: true }),
           run_manifest: redactRunManifestForRead(detail.run_manifest),
           console_url: runConsoleUrl(deps, runId),
         });

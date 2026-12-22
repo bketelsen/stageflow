@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { projectRun } from "../src/projection/projectRun.js";
-import type { RunDetail, StageSnapshot } from "../src/runstore/port.js";
+import { projectStageSnapshot } from "../src/runstore/stageSnapshot.js";
+import { runDetailWithRedactedManifest } from "../src/runstore/exportRunPayload.js";
+import type { RunDetail, StageExecution, StageSnapshot } from "../src/runstore/port.js";
 
 function stage(
   overrides: Partial<StageSnapshot> & Pick<StageSnapshot, "stage_id" | "status">,
@@ -108,5 +110,66 @@ describe("projectRun lean cost and definition_id", () => {
       run_branch: "stageflow/run-1",
       checkout_root: "/data/worktrees/run-1",
     });
+  });
+});
+
+describe("opt-in stage usage", () => {
+  const row = {
+    inputTokens: 2, outputTokens: 3, cacheReadInputTokens: 4, cacheCreationInputTokens: 5,
+    costUsd: 0.125, extra: "not for projection",
+  };
+
+  function snapshot(...usages: unknown[]) {
+    return projectStageSnapshot({
+      stageId: "build", events: [], artifacts: [], envelope: null,
+      executions: usages.map((usage, i): StageExecution => ({
+        run_id: "run-1", stage_id: "build", attempt: i + 1, status: "failed",
+        verification_outcome: "not_run", envelope: null, auto_resume_count: 0,
+        cost_usd: 1, usage: usage as StageExecution["usage"],
+      })),
+    });
+  }
+
+  it("counts partial reports once per attempt and totals retries by model", () => {
+    const build = snapshot(
+      { models: { "p/a:1.0+v_2-x": row, toString: row } },
+      undefined, { models: {} }, undefined,
+      { models: { "p/a:1.0+v_2-x": row } },
+    );
+    const run = detail({ stages: [build] });
+    const projected = projectRun(run, { includeUsage: true }).stages[0];
+    expect(projected.cost_usd).toBe(5);
+    expect(projected.usage).toEqual({
+      attempt_count: 5, reported_attempts: 2,
+      models: [
+        { model: "p/a:1.0+v_2-x", input_tokens: 4, output_tokens: 6, cache_read_tokens: 8, cache_write_tokens: 10, cost_usd: 0.25 },
+        { model: "toString", input_tokens: 2, output_tokens: 3, cache_read_tokens: 4, cache_write_tokens: 5, cost_usd: 0.125 },
+      ],
+    });
+    expect(projectRun(run).stages[0]).not.toHaveProperty("usage");
+    expect(runDetailWithRedactedManifest(run).stages[0]).not.toHaveProperty("usage_reported_attempts");
+  });
+
+  it("suppresses the entire breakdown if any model would be dropped", () => {
+    for (const bad of [
+      { models: null }, { models: { bad: null } }, { models: { bad: { ...row, costUsd: NaN } } },
+      { models: { ["__proto__"]: row } }, { models: { "bad name": row } },
+      { models: { ["provider/sk-" + "x".repeat(20)]: row } },
+      { models: { ["ghp_" + "x".repeat(20)]: row } },
+    ]) {
+      const build = snapshot({ models: { good: row } }, bad);
+      expect(projectRun(detail({ stages: [build] }), { includeUsage: true }).stages[0]).not.toHaveProperty("usage");
+    }
+  });
+
+  it("does not invent usage from malformed or empty attempts", () => {
+    const invalid = Object.fromEntries([
+      "", "a".repeat(129), "bad name", "a?key", "🚀", "__proto__", "constructor", "prototype",
+    ].map((name) => [name, row]));
+    const build = snapshot(undefined, null, {}, { models: [] }, { models: null }, { models: {} }, {
+      models: { ...invalid, a: {}, b: { ...row, inputTokens: "2" }, c: { ...row, costUsd: Infinity },
+        d: { ...row, outputTokens: -1 }, e: { ...row, cacheReadInputTokens: 1.5 } },
+    });
+    expect(projectRun(detail({ stages: [build] }), { includeUsage: true }).stages[0]).not.toHaveProperty("usage");
   });
 });

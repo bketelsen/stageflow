@@ -3,7 +3,7 @@ import { access, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { createRunStore } from "../src/runstore/createStore.js";
+import { createRunStore, sqliteConnectionFromStore } from "../src/runstore/createStore.js";
 import type { RunStore } from "../src/runstore/port.js";
 import type { StageUsage } from "../src/types/usage.js";
 import { linearCompatDagSnapshot } from "../src/runstore/pipelineDagSnapshot.js";
@@ -449,6 +449,21 @@ describe.each(kinds)("stage executions (%s)", (kind) => {
     const build = detail.stages.find((s) => s.stage_id === "build");
     expect(build?.cost_usd).toBe(0.0123);
     expect(detail.total_cost_usd).toBe(0.0123);
+  });
+
+  it("keeps the stage and its independent cost readable when usage JSON is corrupt", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "sf-exec-usage-corrupt-"));
+    const store = createRunStore({ rootDir: root, kind });
+    const { runId } = await store.createRun({
+      owner: LOCAL_OWNER, pipelineId: "docs-only", taskYaml: "id: t\ngoal: g\n",
+    });
+    await seedTwoAttempts(store, runId, "build");
+    sqliteConnectionFromStore(store)!.prepare(
+      "UPDATE stage_executions SET usage_json = '{', cost_usd = 1 WHERE run_id = ?",
+    ).run(runId);
+    const run = await store.readRun(LOCAL_OWNER, runId);
+    expect(run.stages[0]?.cost_usd).toBe(2);
+    expect(run.stages[0]?.usage).toBeUndefined();
   });
 
   it("sums cost across retried attempts into the stage and run totals", async () => {

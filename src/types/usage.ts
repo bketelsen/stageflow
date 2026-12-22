@@ -13,6 +13,19 @@ export type StageUsage = {
   models: Record<string, ModelUsageBreakdown>;
 };
 
+export function isUsageModelId(model: string): boolean {
+  return /^[a-zA-Z0-9._:/+-]{1,128}$/.test(model)
+    && model !== "__proto__" && model !== "constructor" && model !== "prototype";
+}
+
+export function isModelUsage(value: unknown): value is ModelUsageBreakdown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const row = value as ModelUsageBreakdown;
+  return [row.inputTokens, row.outputTokens, row.cacheReadInputTokens, row.cacheCreationInputTokens]
+    .every((n) => Number.isSafeInteger(n) && n >= 0)
+    && Number.isFinite(row.costUsd) && row.costUsd >= 0;
+}
+
 function emptyBreakdown(): ModelUsageBreakdown {
   return {
     inputTokens: 0,

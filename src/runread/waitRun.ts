@@ -40,6 +40,7 @@ export type WaitRunFailure = {
 export type WaitRunResult = WaitRunSuccess | WaitRunFailure;
 
 export type WaitRunOpts = {
+  includeUsage?: boolean;
   store: Pick<RunStore, "readRun">;
   /** The run's owner. */
   owner: OwnerScope;
@@ -165,7 +166,7 @@ export async function waitRun(opts: WaitRunOpts): Promise<WaitRunResult> {
           result: { ok: false as const, error: mapped.error, status: mapped.status },
         };
       }
-      const run = projectRun(read.detail);
+      const run = projectRun(read.detail, { includeUsage: opts.includeUsage });
       const wake = classifyWaitWake(run, untilVal, hadWaited);
       const elapsed_ms = Date.now() - started;
       if (wake !== null) {

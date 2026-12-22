@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Single-run MCP reads (`get_run`, `wait_run`) can report model token estimates and retry coverage by stage. Missing telemetry remains unknown, not zero. Lists and run resources stay lean.
+
 ## [0.73.39] - 2026-12-15
 
 ### Added
